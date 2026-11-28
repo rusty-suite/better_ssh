@@ -1,19 +1,18 @@
 # BetterSSH
 
-A modern, secure SSH client built in Rust. Multi-tab sessions, an integrated SFTP explorer, a network scanner, an encrypted secrets vault, and a clean graphical interface — all in a single native binary.
+A modern, secure SSH client built in Rust. Multi-tab sessions, an integrated SFTP explorer, a network scanner, an encrypted secrets vault, and a clean graphical interface: all in a single native binary.
 
 ---
 
 ## Features
 
-- **Multi-tab terminal** — open as many SSH sessions as you need, switch with Ctrl+Tab
-- **SFTP explorer** — side-by-side file browser with drag-and-drop, rename, delete, download, permissions coloring (F2)
-- **Encrypted vault** — host, username and password are never stored in plaintext; encrypted with [age](https://age-encryption.org/) behind a master key
-- **Network scanner** — scan a CIDR range for open SSH ports and connect in one click
-- **System monitor** — live CPU, RAM and disk graphs pulled from the remote host (F3)
-- **Snippet manager** — save and replay frequently used commands (F4)
-- **xterm-256color terminal** — ANSI colors, bold, italic, OSC sequences, progress bars (`\r`), `clear` command
-- **Context-menu integration** — right-click "Connect with BetterSSH" directly from your file manager
+- **Multi-tab terminal**: open as many SSH sessions as you need, switch with Ctrl+Tab
+- **SFTP explorer**: side-by-side file browser with drag-and-drop, rename, delete, download, permissions coloring (F2)
+- **Encrypted vault**: host, username and password are never stored in plaintext; encrypted with ChaCha20-Poly1305 behind a master key (Argon2id)
+- **Network scanner**: scan a CIDR range for open SSH ports and connect in one click
+- **System monitor**: live CPU, RAM and disk graphs pulled from the remote host (F3)
+- **Snippet manager**: save and replay frequently used commands (F4)
+- **xterm-256color terminal**: ANSI colors, bold, italic, OSC sequences, progress bars (`\r`), `clear` command
 
 ---
 
@@ -60,11 +59,11 @@ The application opens in GUI mode. No arguments required.
 
 ---
 
-## Vault — encrypted secrets
+## Vault: encrypted secrets
 
-Host, username and password are stored encrypted in `~/.betterssh/vault.toml` using [age](https://age-encryption.org/) with a master passphrase. The master key is **never** written to disk.
+Host, username and password are stored encrypted in `vault.toml` with **ChaCha20-Poly1305**; the key is derived from your master passphrase with **Argon2id**. The master key is **never** written to disk. Vaults created by older versions (age format) are migrated automatically.
 
-When opening a saved profile that contains encrypted data, BetterSSH shows only the vault unlock prompt — no fields are visible until the correct master key is entered. Once unlocked, all fields are decrypted and the connection can proceed.
+When opening a saved profile that contains encrypted data, BetterSSH shows only the vault unlock prompt: no fields are visible until the correct master key is entered. Once unlocked, all fields are decrypted and the connection can proceed.
 
 ---
 
@@ -103,14 +102,18 @@ cargo build --release --target x86_64-unknown-linux-gnu
 
 ## Configuration
 
-All data is stored in `~/.betterssh/`:
+BetterSSH is **portable**: its data lives in the `better_ssh-data` folder next to the
+executable (or in the user configuration folder if that one is not writable). An
+existing `~/.betterssh` folder from an older version keeps being used, so nothing is
+lost on update.
 
 | File | Contents |
 |---|---|
-| `config.toml` | Application settings (theme, font size, network defaults) |
+| `config.toml` | Application settings (font size, network defaults) |
 | `profiles.toml` | Saved connection profiles (no secrets) |
-| `vault.toml` | Encrypted secrets (host, username, password — age-encrypted) |
-| `betterssh.log` | Application log |
+| `vault.toml` | Encrypted secrets (host, username, password) |
+| `better_ssh.log` | Application log |
+| `settings.toml` | Language and update preferences |
 
 ---
 
