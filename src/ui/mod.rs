@@ -43,6 +43,7 @@ pub fn render(app: &mut BetterSshApp, ctx: &Context) {
     }
     render_kit_windows(app, ctx);
     app.toasts.show(ctx);
+    app.zones.end_frame(ctx);
 }
 
 /// Nom, description et version affichés dans l'en-tête et la fenêtre À propos.
