@@ -177,11 +177,11 @@ impl AppConfig {
     /// Répertoire de configuration de l'application (`~/.betterssh/`).
     /// Dossier de données, déterminé une fois au démarrage.
     ///
-    /// Les programmes de la suite sont portables : par défaut `better_ssh-data` à côté
+    /// Les programmes de la suite sont portables : par défaut `rusty_bssh-data` à côté
     /// de l'exécutable (`rusty_core::paths`, repli sur le dossier de configuration de
     /// l'utilisateur). L'ancien dossier `~/.betterssh` reste utilisé s'il contient déjà
     /// des profils, une configuration ou un coffre, pour ne rien perdre à la mise à jour,
-    /// sauf si un dossier `better_ssh-data` existe déjà à côté de l'exécutable : ce
+    /// sauf si un dossier `rusty_bssh-data` existe déjà à côté de l'exécutable : ce
     /// dossier portable explicite l'emporte toujours.
     pub fn config_dir() -> PathBuf {
         static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();

@@ -1,4 +1,4 @@
-# BetterSSH - Deutsch (CH)
+# Rusty BSSH - Deutsch (CH)
 lang_name = "Deutsch (CH)"
 lang_code = "de_CH"
 app_description = "SSH-Client mit Tabs, SFTP-Explorer, Netzwerkscan und verschlüsseltem Tresor"
@@ -122,7 +122,7 @@ fe_hover_access      = "Zugriff"
 fe_hover_size        = "Grösse"
 fe_hover_modified    = "Geändert"
 
-welcome_title     = "Willkommen bei BetterSSH"
+welcome_title     = "Willkommen bei Rusty BSSH"
 welcome_new       = "Neue Verbindung"
 welcome_new_hint  = "Ctrl+T"
 welcome_scan      = "Netzwerkscan"

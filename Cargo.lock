@@ -699,48 +699,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d86b93f97252c47b41663388e6d155714a9d0c398b99f1005cbc5f978b29f445"
 
 [[package]]
-name = "betterssh"
-version = "0.4.1"
-dependencies = [
- "age",
- "anyhow",
- "arboard",
- "argon2",
- "async-trait",
- "base64 0.22.1",
- "chacha20poly1305",
- "chrono",
- "crossbeam-channel",
- "dark-light",
- "dirs 5.0.1",
- "eframe",
- "egui",
- "egui_plot",
- "futures",
- "image",
- "log",
- "rand 0.8.6",
- "rfd",
- "russh",
- "russh-sftp",
- "rusty_core",
- "rusty_ui",
- "secrecy",
- "serde",
- "serde_json",
- "sha2",
- "shellexpand",
- "sys-locale",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "toml 0.8.23",
- "ureq",
- "winres",
- "zeroize",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4587,6 +4545,48 @@ name = "rustversion"
 version = "1.0.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
+
+[[package]]
+name = "rusty_bssh"
+version = "0.4.1"
+dependencies = [
+ "age",
+ "anyhow",
+ "arboard",
+ "argon2",
+ "async-trait",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "chrono",
+ "crossbeam-channel",
+ "dark-light",
+ "dirs 5.0.1",
+ "eframe",
+ "egui",
+ "egui_plot",
+ "futures",
+ "image",
+ "log",
+ "rand 0.8.6",
+ "rfd",
+ "russh",
+ "russh-sftp",
+ "rusty_core",
+ "rusty_ui",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2",
+ "shellexpand",
+ "sys-locale",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml 0.8.23",
+ "ureq",
+ "winres",
+ "zeroize",
+]
 
 [[package]]
 name = "rusty_core"

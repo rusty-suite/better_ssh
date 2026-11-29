@@ -1,19 +1,19 @@
 [package]
-name = "betterssh"
+name = "rusty_bssh"
 version = "0.4.1"
 edition = "2021"
 authors = ["rusty-suite"]
 description = "A modern, secure SSH client with multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/rusty-suite/better_ssh"
-homepage = "https://github.com/rusty-suite/better_ssh"
-documentation = "https://github.com/rusty-suite/better_ssh#readme"
+repository = "https://github.com/rusty-suite/rusty_bssh"
+homepage = "https://github.com/rusty-suite/rusty_bssh"
+documentation = "https://github.com/rusty-suite/rusty_bssh#readme"
 readme = "README.md"
 keywords = ["ssh", "terminal", "sftp", "network", "client"]
 categories = ["network-programming", "command-line-utilities"]
 
 [[bin]]
-name = "betterssh"
+name = "rusty_bssh"
 path = "src/main.rs"
 
 [dependencies]
@@ -57,8 +57,8 @@ ureq = { version = "2", features = ["tls"] }
 winres = "0.1"
 
 [package.metadata.bundle]
-name = "BetterSSH"
-identifier = "com.betterssh.app"
+name = "Rusty BSSH"
+identifier = "com.rustysuite.rustybssh"
 icon = ["assets/icon.ico", "assets/icon.png"]
 version = "0.4.0"
 short_description = "Modern SSH Client"

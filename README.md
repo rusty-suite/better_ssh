@@ -1,4 +1,4 @@
-# BetterSSH
+# Rusty BSSH
 
 A modern, secure SSH client built in Rust. Multi-tab sessions, an integrated SFTP explorer, a network scanner, an encrypted secrets vault, and a clean graphical interface: all in a single native binary.
 
@@ -27,7 +27,7 @@ A modern, secure SSH client built in Rust. Multi-tab sessions, an integrated SFT
 ### Launch
 
 ```
-betterssh.exe
+rusty_bssh.exe
 ```
 
 The application opens in GUI mode. No arguments required.
@@ -63,7 +63,7 @@ The application opens in GUI mode. No arguments required.
 
 Host, username and password are stored encrypted in `vault.toml` with **ChaCha20-Poly1305**; the key is derived from your master passphrase with **Argon2id**. The master key is **never** written to disk. Vaults created by older versions (age format) are migrated automatically.
 
-When opening a saved profile that contains encrypted data, BetterSSH shows only the vault unlock prompt: no fields are visible until the correct master key is entered. Once unlocked, all fields are decrypted and the connection can proceed.
+When opening a saved profile that contains encrypted data, Rusty BSSH shows only the vault unlock prompt: no fields are visible until the correct master key is entered. Once unlocked, all fields are decrypted and the connection can proceed.
 
 ---
 
@@ -79,8 +79,8 @@ The built-in scanner probes a CIDR range (e.g. `192.168.1.0/24`) for open SSH po
 
 ```bash
 # Clone
-git clone https://github.com/rusty-suite/better_ssh.git
-cd better_ssh
+git clone https://github.com/rusty-suite/rusty_bssh.git
+cd rusty_bssh
 
 # Debug build
 cargo build
@@ -89,7 +89,7 @@ cargo build
 cargo build --release
 ```
 
-The binary is placed in `target/release/betterssh` (Linux/macOS) or `target\release\betterssh.exe` (Windows).
+The binary is placed in `target/release/rusty_bssh` (Linux/macOS) or `target\release\rusty_bssh.exe` (Windows).
 
 ### Cross-compile for Linux from Windows
 
@@ -102,29 +102,29 @@ cargo build --release --target x86_64-unknown-linux-gnu
 
 ## Configuration
 
-BetterSSH is **portable**: its data lives in the `better_ssh-data` folder next to the
+Rusty BSSH is **portable**: its data lives in the `rusty_bssh-data` folder next to the
 executable (or in the user configuration folder if that one is not writable). An
 existing `~/.betterssh` folder from an older version keeps being used, so nothing is
-lost on update.
+lost on update. The former `better_ssh-data` folder (name used before v0.5.0) is renamed automatically to `rusty_bssh-data` at first launch.
 
 | File | Contents |
 |---|---|
 | `config.toml` | Application settings (font size, network defaults) |
 | `profiles.toml` | Saved connection profiles (no secrets) |
 | `vault.toml` | Encrypted secrets (host, username, password) |
-| `better_ssh.log` | Application log |
+| `rusty_bssh.log` | Application log |
 | `settings.toml` | Language and update preferences |
 
 ---
 
 ## Download
 
-Pre-built binaries are available on the [Releases](https://github.com/rusty-suite/better_ssh/releases) page.
+Pre-built binaries are available on the [Releases](https://github.com/rusty-suite/rusty_bssh/releases) page.
 
 | Platform | File |
 |---|---|
-| Windows x64 | `betterssh-windows-x64.exe` |
-| Linux x64 | `betterssh-linux-x64` |
+| Windows x64 | `rusty_bssh.exe` |
+| Linux x64 | `rusty_bssh-linux-x86_64` |
 
 ---
 

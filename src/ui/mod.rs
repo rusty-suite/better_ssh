@@ -10,7 +10,7 @@ pub mod system_monitor;
 pub mod tab_bar;
 pub mod terminal;
 
-use crate::app::{BetterSshApp, ScanConnectDialog, VERSION};
+use crate::app::{RustyBsshApp, ScanConnectDialog, VERSION};
 use crate::config::{AuthMethod, ConnectionProfile, MasterKeyCheck, Vault};
 use crate::i18n::Lang;
 use crate::ssh::session::SftpCommand;
@@ -24,7 +24,7 @@ use rusty_ui::{tokens as tk, ChromeAction};
 
 /// Rendu complet d'une frame : appelle chaque sous-panneau dans l'ordre.
 /// Ordre imposé par egui : panneaux du haut et du bas, puis latéral, puis central.
-pub fn render(app: &mut BetterSshApp, ctx: &Context) {
+pub fn render(app: &mut RustyBsshApp, ctx: &Context) {
     let mut action = render_header(app, ctx);
     let a = render_status_bar(app, ctx);
     if a != ChromeAction::None {
@@ -47,7 +47,7 @@ pub fn render(app: &mut BetterSshApp, ctx: &Context) {
 }
 
 /// Nom, description et version affichés dans l'en-tête et la fenêtre À propos.
-fn app_info(app: &BetterSshApp) -> rusty_ui::AppInfo {
+fn app_info(app: &RustyBsshApp) -> rusty_ui::AppInfo {
     rusty_ui::AppInfo {
         name: crate::assets::APP_NAME.into(),
         description: app.lang.app_description.clone(),
@@ -56,7 +56,7 @@ fn app_info(app: &BetterSshApp) -> rusty_ui::AppInfo {
 }
 
 /// Fenêtres communes de la charte : Langue, À propos, Mise à jour.
-fn render_kit_windows(app: &mut BetterSshApp, ctx: &Context) {
+fn render_kit_windows(app: &mut RustyBsshApp, ctx: &Context) {
     let kit = app.kit_lang.clone();
     let tr = |k: &str| kit.t(k);
     let languages: Vec<(String, String)> = rusty_core::lang::STEMS
@@ -91,7 +91,7 @@ fn render_kit_windows(app: &mut BetterSshApp, ctx: &Context) {
 // ─── En-tête et barre des sessions ────────────────────────────────────────────
 
 /// En-tête de la charte : logo, nom, description, version, Langue et Paramètres.
-fn render_header(app: &mut BetterSshApp, ctx: &Context) -> ChromeAction {
+fn render_header(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
     let info = app_info(app);
     let code = app.kit_lang.code();
     rusty_ui::app_header(ctx, &mut app.logo, &info, &code)
@@ -100,7 +100,7 @@ fn render_header(app: &mut BetterSshApp, ctx: &Context) -> ChromeAction {
 /// Barre des sessions : onglets à gauche, outils (scan réseau, snippets) à droite.
 /// Langue et Paramètres sont dans l'en-tête de la charte ; À propos est dans les
 /// Paramètres (comme les applications de référence).
-fn render_session_bar(app: &mut BetterSshApp, ctx: &Context) {
+fn render_session_bar(app: &mut RustyBsshApp, ctx: &Context) {
     let panel = egui::TopBottomPanel::top("session_bar")
         .frame(
             egui::Frame::new()
@@ -127,7 +127,7 @@ fn render_session_bar(app: &mut BetterSshApp, ctx: &Context) {
 // ─── Barre latérale ───────────────────────────────────────────────────────────
 
 /// Panneau latéral gauche : liste des profils, recherche, création.
-fn render_sidebar(app: &mut BetterSshApp, ctx: &Context) {
+fn render_sidebar(app: &mut RustyBsshApp, ctx: &Context) {
     egui::SidePanel::left("sidebar")
         .default_width(220.0)
         .width_range(150.0..=350.0)
@@ -139,7 +139,7 @@ fn render_sidebar(app: &mut BetterSshApp, ctx: &Context) {
 // ─── Zone centrale ────────────────────────────────────────────────────────────
 
 /// Zone centrale : terminal + panneaux optionnels (SFTP, monitoring).
-fn render_main_area(app: &mut BetterSshApp, ctx: &Context) {
+fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
     egui::CentralPanel::default().show(ctx, |ui| {
         if app.tabs.is_empty() {
             // Pas de session ouverte → page d'accueil avec raccourcis.
@@ -218,7 +218,7 @@ fn render_main_area(app: &mut BetterSshApp, ctx: &Context) {
 
 /// Barre d'état de la charte (réseau, langues, mise à jour, version) ; l'état de la
 /// session active (connexion, utilisateur@hôte, port) est affiché juste au-dessus.
-fn render_status_bar(app: &mut BetterSshApp, ctx: &Context) -> ChromeAction {
+fn render_status_bar(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
     let languages = app
         .kit_lang
         .tf("kit.languages_count", &[("count", &rusty_core::lang::STEMS.len().to_string())]);
@@ -261,7 +261,7 @@ fn render_status_bar(app: &mut BetterSshApp, ctx: &Context) -> ChromeAction {
 // ─── Fenêtres modales ─────────────────────────────────────────────────────────
 
 /// Affiche les fenêtres flottantes (préférences, snippets, scan réseau, connexion scan).
-fn render_modals(app: &mut BetterSshApp, ctx: &Context) {
+fn render_modals(app: &mut RustyBsshApp, ctx: &Context) {
     if app.pending_scan_connect.is_some() {
         render_scan_connect_dialog(app, ctx);
     }
@@ -355,7 +355,7 @@ fn render_modals(app: &mut BetterSshApp, ctx: &Context) {
 // ─── Écran d'accueil ──────────────────────────────────────────────────────────
 
 /// Affiché quand aucun onglet n'est ouvert. Liste les raccourcis principaux.
-fn render_welcome(app: &BetterSshApp, ui: &mut egui::Ui) {
+fn render_welcome(app: &RustyBsshApp, ui: &mut egui::Ui) {
     ui.centered_and_justified(|ui| {
         ui.vertical_centered(|ui| {
             ui.add_space(60.0);
@@ -396,7 +396,7 @@ fn shortcut(ui: &mut egui::Ui, keys: &str, desc: &str) {
 // ─── Fenêtre de préférences ───────────────────────────────────────────────────
 
 /// Fenêtre de préférences : police du terminal, réseau, et accès à la fenêtre À propos du kit.
-fn render_preferences(app: &mut BetterSshApp, ctx: &Context) {
+fn render_preferences(app: &mut RustyBsshApp, ctx: &Context) {
     let mut open = app.show_preferences;
 
     egui::Window::new(&app.lang.topbar_prefs)
@@ -526,7 +526,7 @@ fn render_preferences(app: &mut BetterSshApp, ctx: &Context) {
 // ─── Dialogue Telnet ──────────────────────────────────────────────────────────
 
 /// Fenêtre modale de saisie hôte/port pour une connexion Telnet brute.
-fn render_telnet_dialog(app: &mut BetterSshApp, ctx: &Context) {
+fn render_telnet_dialog(app: &mut RustyBsshApp, ctx: &Context) {
     let mut dlg = match app.telnet_dialog.take() {
         Some(d) => d,
         None => return,
@@ -596,7 +596,7 @@ fn render_telnet_dialog(app: &mut BetterSshApp, ctx: &Context) {
 /// - Première connexion : formulaire vide (ou pré-rempli avec les valeurs par défaut).
 /// - Reconnexion : pré-rempli depuis le profil existant ; mot de passe chargé du vault.
 /// - Vault : déverrouillable dans le même dialogue ; le mot de passe est chiffré sur disque.
-fn render_scan_connect_dialog(app: &mut BetterSshApp, ctx: &Context) {
+fn render_scan_connect_dialog(app: &mut RustyBsshApp, ctx: &Context) {
     // Clone l'état pour travailler dans la closure egui (évite les conflits de borrow).
     let mut dlg = match app.pending_scan_connect.take() {
         Some(d) => d,
@@ -890,7 +890,7 @@ fn render_scan_connect_dialog(app: &mut BetterSshApp, ctx: &Context) {
 
 /// Traduit une requête UI de l'explorateur en commande SFTP réelle et l'envoie
 /// à la task SFTP de l'onglet courant. Le résultat arrivera via SessionEvent.
-fn handle_sftp_request(app: &mut BetterSshApp, tab_idx: usize, req: SftpRequest) {
+fn handle_sftp_request(app: &mut RustyBsshApp, tab_idx: usize, req: SftpRequest) {
     if tab_idx >= app.tabs.len() { return; }
 
     match req {
