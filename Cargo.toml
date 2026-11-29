@@ -21,8 +21,8 @@ eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 egui_plot = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.4" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.3.4" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
 tokio = { version = "1", features = ["full"] }
 russh = "0.45"
 russh-sftp = "2"
@@ -54,12 +54,14 @@ sys-locale = "0.3"
 ureq = { version = "2", features = ["tls"] }
 
 [target.'cfg(windows)'.build-dependencies]
-winres = "0.1"
+winresource = "0.1"
+ico = "0.3"
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [package.metadata.bundle]
 name = "Rusty BSSH"
 identifier = "com.rustysuite.rustybssh"
-icon = ["assets/icon.ico", "assets/icon.png"]
+icon = ["assets/img/icon.ico", "assets/img/logo-app-256.png"]
 version = "0.4.0"
 short_description = "Modern SSH Client"
 long_description = "A modern, secure SSH client built with Rust and egui — multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
