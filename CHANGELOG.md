@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Kit rusty_kit v0.5.1 : un fichier de réglages illisible est sauvegardé avant d'être remplacé.
+
 ### Ajouté
 - Profil non verrouillé : sans mot de passe maître, les mots de passe et phrases secrètes sont quand même enregistrés (chiffrés par une clé liée à l'utilisateur : DPAPI sous Windows, fichier 0600 ailleurs) et utilisés pour se connecter. Un bandeau non bloquant l'indique et propose de définir un mot de passe maître ; le passage verrouillé / non verrouillé est sans perte (copie `vault.toml.bak-…` conservée).
 - Champ mot de passe : huit points fixes indiquent qu'un secret est déjà enregistré (sans le déchiffrer ni révéler sa longueur) ; le laisser intact ne le réécrit pas, et un bouton « Effacer » le supprime.
