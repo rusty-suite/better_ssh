@@ -8,6 +8,10 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Modifié
+- Barre du haut conforme à la charte : le bouton À propos n'est plus dans la barre des
+  sessions, il est dans la fenêtre Paramètres (bouton du kit).
+
 ## [0.4.0] - 2026-11-28
 
 ### Ajouté
