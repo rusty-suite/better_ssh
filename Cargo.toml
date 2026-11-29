@@ -1,6 +1,6 @@
 [package]
 name = "rusty_bssh"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 authors = ["rusty-suite"]
 description = "A modern, secure SSH client with multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
@@ -62,7 +62,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 name = "Rusty BSSH"
 identifier = "com.rustysuite.rustybssh"
 icon = ["assets/img/icon.ico", "assets/img/logo-app-256.png"]
-version = "0.4.0"
+version = "0.6.0"
 short_description = "Modern SSH Client"
 long_description = "A modern, secure SSH client built with Rust and egui — multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
 copyright = "© 2025 rusty-suite — GNU GPL v3 or later"
