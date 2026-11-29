@@ -9,6 +9,18 @@ use std::collections::VecDeque;
 
 const MAX_LINES: usize = 10_000;
 
+/// Taille du PTY avant que le widget ait été mesuré (colonnes, lignes).
+pub const DEFAULT_PTY_SIZE: (u32, u32) = (80, 24);
+
+/// Largeur d'une tabulation (colonnes), comme les terminaux standards.
+const TAB_WIDTH: usize = 8;
+
+/// Mots qui signalent une invite de secret (en minuscules, langues de l'application).
+const SECRET_WORDS: &[&str] = &["password", "passphrase", "mot de passe", "passwort", "passwd", "parola d'ordine", "password for"];
+
+/// Largeur réservée à la barre de défilement dans le calcul des colonnes.
+const SCROLLBAR_PX: f32 = 16.0;
+
 /// Nombre maximal de commandes dans l'historique de session (par onglet).
 const MAX_SESSION_HISTORY: usize = 50;
 
@@ -97,6 +109,11 @@ pub struct TerminalState {
     /// serveur répond (via feed). Permet un retour visuel immédiat sans attendre
     /// l'aller-retour réseau.
     pub server_mode_echo: String,
+    /// Taille du terminal (colonnes, lignes) déduite de la zone visible et de la police ;
+    /// recalculée à chaque image par `render`.
+    pub pty_size: (u32, u32),
+    /// Dernière taille communiquée au serveur (PTY ou `window-change`).
+    pub sent_size: (u32, u32),
     /// Levé à true quand une commande est ajoutée à session_history.
     /// L'app lit ce flag pour sauvegarder l'historique dans le vault chiffré.
     pub pending_history_save: bool,
@@ -137,6 +154,8 @@ impl TerminalState {
             input_focused: false,
             server_managed: false,
             server_mode_echo: String::new(),
+            pty_size: DEFAULT_PTY_SIZE,
+            sent_size: DEFAULT_PTY_SIZE,
             pending_history_save: false,
             cursor_to_end: false,
             cursor_char_pos: 0,
@@ -154,6 +173,14 @@ impl TerminalState {
         self.server_mode_echo.clear();
         self.ansi_buf.extend_from_slice(data);
         self.process_buffer();
+    }
+
+    /// true si la ligne en cours est une invite de mot de passe (sudo, su, passphrase…) :
+    /// la saisie locale est alors masquée et n'entre pas dans l'historique.
+    pub fn secret_prompt(&self) -> bool {
+        let text: String = self.current_line.iter().map(|s| s.text.as_str()).collect::<String>().to_lowercase();
+        let text = text.trim_end();
+        text.ends_with(':') && SECRET_WORDS.iter().any(|w| text.contains(w))
     }
 
     fn push_char(&mut self, ch: char) {
@@ -220,8 +247,9 @@ impl TerminalState {
                             let start = i + 2;
                             let mut end = start;
                             // Les paramètres CSI sont des chiffres, ';', '?' et ' '.
+                            // Octet final d'une séquence CSI : 0x40..=0x7E (lettres, `~`, `@`…).
                             while end < self.ansi_buf.len()
-                                && !self.ansi_buf[end].is_ascii_alphabetic()
+                                && !(0x40..=0x7E).contains(&self.ansi_buf[end])
                             {
                                 end += 1;
                             }
@@ -232,9 +260,12 @@ impl TerminalState {
                                 .to_string();
                             match cmd {
                                 'm' => self.apply_sgr(&params_str),
-                                // Erase in Line (K) : efface tout ou partie de la ligne courante.
-                                // Sans curseur précis on simplifie : clear de la ligne.
-                                'K' => { self.current_line.clear(); }
+                                // Erase in Line (K) : le curseur est toujours en fin de ligne
+                                // (pas de grille), donc « du curseur à la fin » (0) ne change
+                                // rien ; seul « toute la ligne » (2) efface.
+                                'K' => {
+                                    if params_str == "2" { self.current_line.clear(); }
+                                }
                                 // Erase Display (J) : \e[2J = clear screen complet.
                                 'J' => {
                                     let n: u32 = params_str
@@ -285,7 +316,9 @@ impl TerminalState {
                     }
                 }
                 b'\t' => {
-                    for _ in 0..4 { self.push_char(' '); }
+                    // Prochaine tabulation (multiple de 8) d'après la longueur de la ligne.
+                    let col: usize = self.current_line.iter().map(|s| s.text.chars().count()).sum();
+                    for _ in 0..(TAB_WIDTH - col % TAB_WIDTH) { self.push_char(' '); }
                     i += 1;
                 }
                 0x20..=0x7E => {
@@ -320,43 +353,37 @@ impl TerminalState {
     }
 
     fn apply_sgr(&mut self, params: &str) {
-        let codes: Vec<u8> = params
-            .split(';')
-            .filter_map(|s| s.parse().ok())
+        let codes: Vec<u16> = params
+            .split(|c| c == ';' || c == ':')
+            .map(|s| s.parse().unwrap_or(0))
             .collect();
-
-        if codes.is_empty() {
-            self.reset_attrs();
-            return;
-        }
 
         let mut j = 0;
         while j < codes.len() {
             match codes[j] {
-                0  => self.reset_attrs(),
-                1  => self.current_bold = true,
+                0 => self.reset_attrs(),
+                1 => self.current_bold = true,
                 22 => self.current_bold = false,
-                30 => self.current_fg = Color32::from_rgb(0, 0, 0),
-                31 => self.current_fg = Color32::from_rgb(205, 49, 49),
-                32 => self.current_fg = Color32::from_rgb(13, 188, 121),
-                33 => self.current_fg = Color32::from_rgb(229, 229, 16),
-                34 => self.current_fg = Color32::from_rgb(36, 114, 200),
-                35 => self.current_fg = Color32::from_rgb(188, 63, 188),
-                36 => self.current_fg = Color32::from_rgb(17, 168, 205),
-                37 => self.current_fg = Color32::from_rgb(229, 229, 229),
-                39 => self.current_fg = Color32::from_rgb(204, 204, 204),
-                90 => self.current_fg = Color32::from_rgb(102, 102, 102),
-                91 => self.current_fg = Color32::from_rgb(241, 76, 76),
-                92 => self.current_fg = Color32::from_rgb(35, 209, 139),
-                93 => self.current_fg = Color32::from_rgb(245, 245, 67),
-                94 => self.current_fg = Color32::from_rgb(59, 142, 234),
-                95 => self.current_fg = Color32::from_rgb(214, 112, 214),
-                96 => self.current_fg = Color32::from_rgb(41, 184, 219),
-                97 => self.current_fg = Color32::from_rgb(255, 255, 255),
-                38 if j + 4 < codes.len() && codes[j + 1] == 2 => {
-                    self.current_fg =
-                        Color32::from_rgb(codes[j + 2], codes[j + 3], codes[j + 4]);
-                    j += 4;
+                n @ 30..=37 => self.current_fg = ansi_color(n - 30, false),
+                39 => self.current_fg = DEFAULT_FG,
+                n @ 40..=47 => self.current_bg = Some(ansi_color(n - 40, false)),
+                49 => self.current_bg = None,
+                n @ 90..=97 => self.current_fg = ansi_color(n - 90, true),
+                n @ 100..=107 => self.current_bg = Some(ansi_color(n - 100, true)),
+                // 38/48 ; 5 ; n (palette 256) ou ; 2 ; r ; g ; b (couleur vraie).
+                n @ (38 | 48) => {
+                    let color = match (codes.get(j + 1), codes.get(j + 2)) {
+                        (Some(5), Some(&idx)) => { j += 2; Some(palette_256(idx as u8)) }
+                        (Some(2), Some(_)) if j + 4 < codes.len() => {
+                            let c = Color32::from_rgb(codes[j + 2] as u8, codes[j + 3] as u8, codes[j + 4] as u8);
+                            j += 4;
+                            Some(c)
+                        }
+                        _ => None,
+                    };
+                    if let Some(c) = color {
+                        if n == 38 { self.current_fg = c } else { self.current_bg = Some(c) }
+                    }
                 }
                 _ => {}
             }
@@ -365,9 +392,44 @@ impl TerminalState {
     }
 
     fn reset_attrs(&mut self) {
-        self.current_fg = Color32::from_rgb(204, 204, 204);
+        self.current_fg = DEFAULT_FG;
         self.current_bg = None;
         self.current_bold = false;
+    }
+}
+
+// ─── Couleurs ANSI ────────────────────────────────────────────────────────────
+
+const DEFAULT_FG: Color32 = Color32::from_rgb(204, 204, 204);
+
+/// Couleur ANSI standard (0..=7), normale ou vive.
+fn ansi_color(n: u16, bright: bool) -> Color32 {
+    const NORMAL: [(u8, u8, u8); 8] = [
+        (0, 0, 0), (205, 49, 49), (13, 188, 121), (229, 229, 16),
+        (36, 114, 200), (188, 63, 188), (17, 168, 205), (229, 229, 229),
+    ];
+    const BRIGHT: [(u8, u8, u8); 8] = [
+        (102, 102, 102), (241, 76, 76), (35, 209, 139), (245, 245, 67),
+        (59, 142, 234), (214, 112, 214), (41, 184, 219), (255, 255, 255),
+    ];
+    let (r, g, b) = if bright { BRIGHT } else { NORMAL }[(n as usize).min(7)];
+    Color32::from_rgb(r, g, b)
+}
+
+/// Palette xterm 256 couleurs : 0-15 ANSI, 16-231 cube 6×6×6, 232-255 niveaux de gris.
+fn palette_256(i: u8) -> Color32 {
+    match i {
+        0..=7 => ansi_color(i as u16, false),
+        8..=15 => ansi_color(i as u16 - 8, true),
+        16..=231 => {
+            let v = i - 16;
+            let level = |n: u8| if n == 0 { 0 } else { 55 + n * 40 };
+            Color32::from_rgb(level(v / 36), level(v / 6 % 6), level(v % 6))
+        }
+        _ => {
+            let g = 8 + (i - 232) * 10;
+            Color32::from_rgb(g, g, g)
+        }
     }
 }
 
@@ -542,11 +604,13 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
 
             // ── Touches de navigation readline ────────────────────────────────
             if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-                raw.push(b'\n');
+                // Entrée = CR, comme un vrai terminal (le tty le convertit en LF en mode
+                // canonique ; les applications plein écran attendent bien CR).
+                raw.push(b'\r');
                 // Extraire la commande depuis current_line AVANT que le serveur
                 // n'envoie \r\n (qui effacera current_line). C'est le seul moment
                 // où la ligne complète (prompt + commande complétée) est visible.
-                if let Some(cmd) = extract_cmd_from_line(&state.current_line) {
+                if let Some(cmd) = extract_cmd_from_line(&state.current_line).filter(|_| !state.secret_prompt()) {
                     push_session_history(&mut state.session_history, &cmd);
                     state.pending_history_save = true;
                 }
@@ -768,6 +832,14 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
 
             let available = ui.available_size();
 
+            // Taille du PTY : zone visible (moins la barre de défilement) / cellule de police.
+            let (cell_w, cell_h) = ui.fonts(|f| (f.glyph_width(&font_id, 'M'), f.row_height(&font_id)));
+            if cell_w > 0.0 && cell_h > 0.0 {
+                let cols = ((available.x - SCROLLBAR_PX) / cell_w).floor().max(20.0) as u32;
+                let rows = (available.y / cell_h).floor().max(5.0) as u32;
+                state.pty_size = (cols, rows);
+            }
+
             // ── Zone de défilement : sortie du terminal ───────────────────────
             // Chaque ligne est un Label unique (LayoutJob multi-couleur) afin que
             // la sélection souris couvre toute la ligne, pas seulement un span.
@@ -785,6 +857,7 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                                     .font(font_id.clone())
                                     .color(span.fg);
                                 if span.bold { rt = rt.strong(); }
+                                if let Some(bg) = span.bg { rt = rt.background_color(bg); }
                                 ui.label(rt);
                             }
                             // Ligne vide → espace pour maintenir la hauteur de ligne.
@@ -802,6 +875,7 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                                 .font(font_id.clone())
                                 .color(span.fg);
                             if span.bold { rt = rt.strong(); }
+                            if let Some(bg) = span.bg { rt = rt.background_color(bg); }
                             ui.label(rt);
                         }
                         // Local echo : en mode piloté par le serveur on affiche les
@@ -814,7 +888,8 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                                     .color(Color32::WHITE),
                             );
                         } else {
-                            let chars: Vec<char> = state.input.chars().collect();
+                            let masked = state.secret_prompt();
+                            let chars: Vec<char> = state.input.chars().map(|c| if masked { '•' } else { c }).collect();
                             let pos = state.cursor_char_pos.min(chars.len());
                             let before: String = chars[..pos].iter().collect();
                             let after: String = chars[pos..].iter().collect();
@@ -1011,11 +1086,13 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                 && !state.show_history_dropdown
             {
                 let cmd = state.input.clone();
-                if push_session_history(&mut state.session_history, &cmd) {
+                // Une saisie à l'invite de mot de passe ne doit jamais entrer dans l'historique
+                // (il est sauvegardé chiffré dans le coffre).
+                if !state.secret_prompt() && push_session_history(&mut state.session_history, &cmd) {
                     state.pending_history_save = true;
                 }
                 let mut send_cmd = cmd;
-                send_cmd.push('\n');
+                send_cmd.push('\r');
                 to_send = Some(send_cmd.into_bytes());
                 state.input.clear();
                 state.history_nav_idx = None;
@@ -1163,3 +1240,53 @@ fn line_to_job(line: &TermLine, font_id: &FontId) -> egui::text::LayoutJob {
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(t: &TerminalState) -> String {
+        t.current_line.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    #[test]
+    fn csi_with_tilde_does_not_swallow_following_text() {
+        let mut t = TerminalState::new();
+        t.feed(b"a\x1b[3~bc");
+        assert_eq!(text(&t), "abc");
+    }
+
+    #[test]
+    fn erase_to_end_keeps_the_prompt_but_full_erase_clears() {
+        let mut t = TerminalState::new();
+        t.feed(b"user@host:~$ \x1b[K");
+        assert_eq!(text(&t), "user@host:~$ ");
+        t.feed(b"\x1b[2K");
+        assert_eq!(text(&t), "");
+    }
+
+    #[test]
+    fn tab_advances_to_next_multiple_of_eight() {
+        let mut t = TerminalState::new();
+        t.feed(b"abc\tx");
+        assert_eq!(text(&t), "abc     x");
+    }
+
+    #[test]
+    fn extended_colors_are_parsed() {
+        let mut t = TerminalState::new();
+        t.feed(b"\x1b[38;5;196;48;2;1;2;3mX");
+        let span = &t.current_line[0];
+        assert_eq!(span.fg, palette_256(196));
+        assert_eq!(span.bg, Some(Color32::from_rgb(1, 2, 3)));
+    }
+
+    #[test]
+    fn password_prompt_is_detected() {
+        let mut t = TerminalState::new();
+        t.feed(b"[sudo] password for bob: ");
+        assert!(t.secret_prompt());
+        t.feed(b"\r\nbob@host:~$ ");
+        assert!(!t.secret_prompt());
+    }
+}

@@ -19,6 +19,14 @@ pub enum AuthMethod {
     Agent,
 }
 
+impl AuthMethod {
+    /// true si la méthode utilise un secret du coffre : mot de passe, ou phrase
+    /// secrète de la clé privée (le secret est le même champ dans le formulaire).
+    pub fn uses_secret(&self) -> bool {
+        matches!(self, Self::Password | Self::PublicKey { .. })
+    }
+}
+
 impl Default for AuthMethod {
     fn default() -> Self {
         Self::Password
@@ -86,6 +94,25 @@ impl ConnectionProfile {
             host: host.into(),
             username: username.into(),
             ..Default::default()
+        }
+    }
+
+    /// Nettoie hôte, port et utilisateur (espaces, `user@hôte`, `hôte:port`, IPv6 entre
+    /// crochets) avant sauvegarde et connexion : voir `ssh::target`.
+    pub fn normalize_target(&mut self) {
+        use crate::ssh::target::{clean, normalize};
+        match normalize(&self.host, self.port, &self.username, None) {
+            Ok(t) => {
+                self.host = t.host;
+                self.port = t.port;
+                self.username = t.user;
+            }
+            // Champ vide : on nettoie quand même ce qui est saisi ; l'erreur précise
+            // (hôte ou utilisateur manquant) est signalée à la connexion.
+            Err(_) => {
+                self.host = clean(&self.host);
+                self.username = clean(&self.username);
+            }
         }
     }
 

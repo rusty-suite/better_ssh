@@ -5,7 +5,7 @@ use crate::config::{AppConfig, AuthMethod, ConnectionProfile, Vault};
 use crate::i18n::Lang;
 use crate::network::scanner::ScanResult;
 use crate::network::TelnetSession;
-use crate::ssh::session::{SessionCommand, SessionEvent, SftpCommand, SftpOp, SshSession};
+use crate::ssh::session::{HostKeyPrompt, SessionEvent, SftpCommand, SftpOp, SshSession};
 use crate::ui::{
     file_explorer::FileExplorerState,
     network_scan::NetworkScanState,
@@ -73,8 +73,16 @@ impl AnySession {
     /// Upload de fichier via glisser-déposer : SSH uniquement.
     pub fn upload_file(&self, content: Vec<u8>, remote_path: String) {
         if let Self::Ssh(s) = self {
-            let _ = s.cmd_tx.send(SessionCommand::SftpUpload { content, remote_path });
+            s.upload(content, remote_path);
         }
+    }
+    /// true si une opération SFTP est en cours (voyant du logo d'en-tête).
+    pub fn sftp_busy(&self) -> bool {
+        matches!(self, Self::Ssh(s) if s.sftp_busy())
+    }
+    /// Informe le serveur de la nouvelle taille du terminal (SSH uniquement).
+    pub fn resize(&self, cols: u32, rows: u32) {
+        if let Self::Ssh(s) = self { s.resize(cols, rows); }
     }
 }
 
@@ -134,6 +142,14 @@ pub struct Tab {
     pub show_system_monitor: bool,
     /// true si la session est connectée et opérationnelle.
     pub connected: bool,
+    /// true entre le lancement de la connexion et son aboutissement ou son échec
+    /// (voyant du logo d'en-tête, bouton « Reconnecter » masqué pendant ce temps).
+    pub connecting: bool,
+    /// Clé d'hôte inconnue en attente d'approbation (dialogue d'empreinte).
+    pub pending_host_key: Option<HostKeyPrompt>,
+    /// Secret (mot de passe ou phrase secrète) gardé en mémoire pour « Reconnecter »,
+    /// effacé de la mémoire à la fermeture de l'onglet.
+    pub secret: Option<zeroize::Zeroizing<String>>,
 }
 
 impl Tab {
@@ -148,6 +164,9 @@ impl Tab {
             show_file_explorer: false,
             show_system_monitor: false,
             connected: false,
+            connecting: false,
+            pending_host_key: None,
+            secret: None,
         }
     }
 }
@@ -192,6 +211,12 @@ pub struct RustyBsshApp {
     pub kit_lang: rusty_core::Lang,
     pub settings: Settings,
     pub logo: Logo,
+    /// Une opération suivie par le logo (connexion, SFTP, scan) a échoué depuis son début.
+    pub op_failed: bool,
+    /// Le scan était actif à la frame précédente (détecte sa fin pour le statut du logo).
+    scan_was_active: bool,
+    /// Instant où le logo est passé au rouge (acquittement automatique après quelques secondes).
+    logo_error_since: Option<f64>,
     pub toasts: rusty_ui::Toasts,
     pub zones: rusty_ui::Zones,
     pub show_language: bool,
@@ -244,6 +269,9 @@ impl RustyBsshApp {
             kit_lang,
             settings,
             logo,
+            op_failed: false,
+            scan_was_active: false,
+            logo_error_since: None,
             toasts: rusty_ui::Toasts::default(),
             zones: rusty_ui::Zones::default(),
             show_language: false,
@@ -266,8 +294,8 @@ impl RustyBsshApp {
     }
 
     /// Ouvre un nouvel onglet pour le profil donné, démarre la session SSH et le rend actif.
-    /// `password` est passé uniquement pour l'auth par mot de passe ; `None` sinon.
-    pub fn open_profile(&mut self, profile: ConnectionProfile, password: Option<String>) {
+    /// `secret` = mot de passe (auth par mot de passe) ou phrase secrète de la clé (auth par clé).
+    pub fn open_profile(&mut self, profile: ConnectionProfile, secret: Option<String>) {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
         let mut tab = Tab::new(id, profile.clone());
@@ -293,11 +321,41 @@ impl RustyBsshApp {
             }
         }
 
-        // Lance la session SSH en arrière-plan immédiatement.
-        tab.session = Some(AnySession::Ssh(SshSession::connect(profile, password)));
-
+        tab.secret = secret.filter(|s| !s.is_empty()).map(zeroize::Zeroizing::new);
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;
+        self.connect_tab(self.active_tab);
+    }
+
+    /// Lance (ou relance) la session SSH de l'onglet `idx` en arrière-plan.
+    pub fn connect_tab(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get_mut(idx) else { return };
+        let size = tab.terminal.pty_size;
+        tab.terminal.sent_size = size;
+        tab.connecting = true;
+        tab.connected = false;
+        tab.pending_host_key = None;
+        let secret = tab.secret.as_ref().map(|s| s.to_string());
+        tab.session = Some(AnySession::Ssh(SshSession::connect(tab.profile.clone(), secret, size)));
+        self.op_failed = false;
+    }
+
+    /// « Reconnecter » : rouvre la session d'un onglet terminé. Si le secret n'est pas
+    /// en mémoire, il est relu dans le vault déverrouillé.
+    pub fn reconnect_tab(&mut self, idx: usize) {
+        let vault = self.vault.clone();
+        if let Some(tab) = self.tabs.get_mut(idx) {
+            if tab.secret.is_none() && tab.profile.auth_method.uses_secret() {
+                tab.secret = vault
+                    .and_then(|v| v.get_password(&tab.profile.id).ok().flatten())
+                    .filter(|s| !s.is_empty())
+                    .map(zeroize::Zeroizing::new);
+            }
+            tab.terminal.feed(b"
+
+");
+        }
+        self.connect_tab(idx);
     }
 
     /// Ferme l'onglet à l'index donné et ajuste `active_tab`.
@@ -321,6 +379,7 @@ impl RustyBsshApp {
         self.next_tab_id += 1;
         let mut tab = Tab::new(id, profile);
         tab.session = Some(AnySession::Telnet(TelnetSession::connect(host, port)));
+        tab.connecting = true;
         self.tabs.push(tab);
         self.active_tab = self.tabs.len() - 1;
     }
@@ -369,11 +428,58 @@ impl eframe::App for RustyBsshApp {
         // Collecte d'abord les événements SSH reçus en async depuis la dernière frame.
         self.zones.begin_frame(ctx);
         poll_session_events(self);
+        self.sync_logo(ctx.input(|i| i.time));
         self.poll_kit(ctx);
         handle_keyboard_shortcuts(self, ctx);
         crate::ui::render(self, ctx);
         // Repaint régulier pour rafraîchir les données SSH qui arrivent en async.
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+}
+
+// ─── Logo d'en-tête ──────────────────────────────────────────────────────────
+
+/// Durée avant l'acquittement automatique d'un point rouge (l'erreur détaillée reste
+/// affichée dans le terminal de l'onglet).
+const LOGO_ERROR_HOLD_SECS: f64 = 6.0;
+
+impl RustyBsshApp {
+    /// Relie le logo d'en-tête au travail réel : jaune tant qu'une connexion, un transfert
+    /// ou un scan est en cours, puis vert (réussite) ou rouge (échec). Appelé à chaque frame.
+    fn sync_logo(&mut self, now: f64) {
+        let scanning = self.network_scan.scanning;
+        // Fin d'un scan : rouge s'il s'est terminé sur une erreur.
+        if self.scan_was_active && !scanning && self.network_scan.error.is_some() {
+            self.op_failed = true;
+        }
+        self.scan_was_active = scanning;
+
+        let busy = scanning
+            || self.tabs.iter().any(|t| {
+                t.connecting
+                    || (t.connected && t.file_explorer.loading)
+                    || t.session.as_ref().is_some_and(|s| s.sftp_busy())
+            });
+
+        if busy {
+            if self.logo.status() != rusty_ui::rusty_logo::Status::Working {
+                // Animation de l'usage : scan (G) pour le scanner, chargement (F) sinon.
+                self.logo.set_anim(if scanning { LogoAnim::Scan } else { LogoAnim::Loading }, now);
+                self.logo.start(now);
+            }
+            self.logo_error_since = None;
+        } else if self.logo.status() == rusty_ui::rusty_logo::Status::Working {
+            self.logo.finish(!self.op_failed, now);
+            self.logo_error_since = self.op_failed.then_some(now);
+            self.op_failed = false;
+        }
+        if let Some(t0) = self.logo_error_since {
+            if now - t0 > LOGO_ERROR_HOLD_SECS {
+                self.logo.acknowledge(now);
+                self.logo_error_since = None;
+            }
+        }
+        self.logo.tick(now);
     }
 }
 
@@ -493,6 +599,8 @@ fn poll_session_events(app: &mut RustyBsshApp) {
             match event {
                 SessionEvent::Connected => {
                     tab.connected = true;
+                    tab.connecting = false;
+                    tab.pending_host_key = None;
                     tab.terminal.feed(format!("\x1b[32m{}\x1b[0m\r\n", app.lang.app_ssh_connected).as_bytes());
                     // Déclenche le premier listage SFTP si l'explorateur est ouvert.
                     // La commande est mise en attente dans le canal mpsc et traitée dès
@@ -510,6 +618,7 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                 }
                 SessionEvent::Disconnected(reason) => {
                     tab.connected = false;
+                    tab.connecting = false;
                     let msg = Lang::fmt(&app.lang.app_ssh_disconnected, &[("msg", &reason.text(&app.lang))]);
                     let text = format!("\r\n\x1b[33m[{msg}]\x1b[0m\r\n");
                     tab.terminal.feed(text.as_bytes());
@@ -517,6 +626,9 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                 }
                 SessionEvent::Error(err) => {
                     tab.connected = false;
+                    tab.connecting = false;
+                    tab.pending_host_key = None;
+                    app.op_failed = true;
                     let msg = Lang::fmt(&app.lang.app_ssh_error, &[("err", &err.text(&app.lang))]);
                     let text = format!("\r\n\x1b[31m{msg}\x1b[0m\r\n");
                     tab.terminal.feed(text.as_bytes());
@@ -526,8 +638,9 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     let msg = Lang::fmt(&app.lang.app_ssh_signal, &[("sig", &sig)]);
                     tab.terminal.feed(format!("\r\n\x1b[31m{msg}\x1b[0m\r\n").as_bytes());
                 }
-                SessionEvent::FingerprintAlert { host, fingerprint } => {
-                    log::warn!("Alerte fingerprint MITM : {host} — {fingerprint}");
+                SessionEvent::HostKeyPrompt(prompt) => {
+                    // Le dialogue d'empreinte (ui::render) répond au serveur.
+                    tab.pending_host_key = Some(prompt);
                 }
                 SessionEvent::SftpListing { path, entries } => {
                     // N'applique le listage que s'il correspond au chemin courant
@@ -549,6 +662,7 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                         _ => None,
                     };
                     let op_text = op.text(&app.lang);
+                    if !ok { app.op_failed = true; }
 
                     if ok {
                         tab.file_explorer.add_toast(op_text.to_string());
