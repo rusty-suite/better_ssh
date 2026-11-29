@@ -351,9 +351,7 @@ impl RustyBsshApp {
                     .filter(|s| !s.is_empty())
                     .map(zeroize::Zeroizing::new);
             }
-            tab.terminal.feed(b"
-
-");
+            tab.terminal.feed(b"\r\n");
         }
         self.connect_tab(idx);
     }
@@ -601,7 +599,7 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     tab.connected = true;
                     tab.connecting = false;
                     tab.pending_host_key = None;
-                    tab.terminal.feed(format!("\x1b[32m{}\x1b[0m\r\n", app.lang.app_ssh_connected).as_bytes());
+                    tab.terminal.status_line(32, &app.lang.app_ssh_connected);
                     // Déclenche le premier listage SFTP si l'explorateur est ouvert.
                     // La commande est mise en attente dans le canal mpsc et traitée dès
                     // que run_sftp_handler démarre (après l'init du sous-système SFTP).
@@ -620,8 +618,7 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     tab.connected = false;
                     tab.connecting = false;
                     let msg = Lang::fmt(&app.lang.app_ssh_disconnected, &[("msg", &reason.text(&app.lang))]);
-                    let text = format!("\r\n\x1b[33m[{msg}]\x1b[0m\r\n");
-                    tab.terminal.feed(text.as_bytes());
+                    tab.terminal.status_line(33, &format!("[{msg}]"));
                     tab.session = None;
                 }
                 SessionEvent::Error(err) => {
@@ -630,13 +627,12 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     tab.pending_host_key = None;
                     app.op_failed = true;
                     let msg = Lang::fmt(&app.lang.app_ssh_error, &[("err", &err.text(&app.lang))]);
-                    let text = format!("\r\n\x1b[31m{msg}\x1b[0m\r\n");
-                    tab.terminal.feed(text.as_bytes());
+                    tab.terminal.status_line(31, &msg);
                     tab.session = None;
                 }
                 SessionEvent::Signal(sig) => {
                     let msg = Lang::fmt(&app.lang.app_ssh_signal, &[("sig", &sig)]);
-                    tab.terminal.feed(format!("\r\n\x1b[31m{msg}\x1b[0m\r\n").as_bytes());
+                    tab.terminal.status_line(31, &msg);
                 }
                 SessionEvent::HostKeyPrompt(prompt) => {
                     // Le dialogue d'empreinte (ui::render) répond au serveur.
