@@ -5,6 +5,7 @@ pub mod file_explorer;
 pub mod icons;
 pub mod network_scan;
 pub mod sidebar;
+pub mod keys;
 pub mod snippets;
 pub mod system_monitor;
 pub mod tab_bar;

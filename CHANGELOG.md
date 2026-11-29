@@ -22,6 +22,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Terminal : taille du PTY calculée depuis le widget et `window-change` au redimensionnement, Entrée envoyée en CR, tabulations sur 8 colonnes, séquences CSI terminées par `~`, effacement de ligne `K`, couleurs 256 / vraies couleurs / fonds, saisie des mots de passe masquée et exclue de l'historique.
 - Le logo d'en-tête suit le travail réel (connexion, SFTP, scan réseau) : jaune, puis vert ou rouge.
 
+### Modifié
+- Terminal réécrit autour d'un vrai émulateur à grille (crate `vt100`) : écran alternatif (vim, nano, htop, less, top), régions de défilement, curseur, historique de défilement à la molette, mode curseur d'application, collage protégé (bracketed paste), caractères larges, 256 couleurs et vraies couleurs, gras / souligné / inverse. Chaque touche part immédiatement vers le serveur (flèches, Début/Fin, Page, F1-F12, Ctrl, Alt, Tab, Échap). Sélection à la souris, copier (Ctrl+Maj+C, ou Ctrl+C avec une sélection), coller (Ctrl+Maj+V, Maj+Inser, clic droit). L'historique des commandes (Ctrl+R) insère le texte dans le terminal ; rien de ce qui est tapé à une invite de mot de passe n'y est enregistré.
+
 ### Ajouté
 - Bouton « Reconnecter » dans la barre d'état pour une session terminée.
 - Champ « Phrase secrète de la clé » pour les profils à clé privée.
