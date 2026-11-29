@@ -1,4 +1,4 @@
-# BetterSSH - Français (CH)
+# Rusty BSSH - Français (CH)
 lang_name = "Français (CH)"
 lang_code = "fr_CH"
 app_description = "Client SSH multi-onglets avec explorateur SFTP, scan réseau et coffre chiffré"
@@ -122,7 +122,7 @@ fe_hover_access      = "Accès"
 fe_hover_size        = "Taille"
 fe_hover_modified    = "Modifié"
 
-welcome_title     = "Bienvenue dans BetterSSH"
+welcome_title     = "Bienvenue dans Rusty BSSH"
 welcome_new       = "Nouvelle connexion"
 welcome_new_hint  = "Ctrl+T"
 welcome_scan      = "Scan réseau"

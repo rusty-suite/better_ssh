@@ -1,10 +1,10 @@
 /// Barre d'onglets en haut de la zone centrale.
 /// Chaque onglet représente une session SSH avec un indicateur de connexion.
-use crate::app::BetterSshApp;
+use crate::app::RustyBsshApp;
 use crate::ui::icons as ph;
 use egui::Ui;
 
-pub fn render(app: &mut BetterSshApp, ui: &mut Ui) {
+pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
     let mut to_close: Option<usize> = None;
 
     ui.horizontal(|ui| {

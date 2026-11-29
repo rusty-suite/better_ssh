@@ -1,5 +1,5 @@
 /// Structure principale de l'application et boucle de mise à jour egui.
-/// `BetterSshApp` contient tout l'état global : onglets ouverts, sidebar,
+/// `RustyBsshApp` contient tout l'état global : onglets ouverts, sidebar,
 /// panneau de scan réseau, préférences, etc.
 use crate::config::{AppConfig, AuthMethod, ConnectionProfile, Vault};
 use crate::i18n::Lang;
@@ -23,9 +23,9 @@ use std::sync::mpsc::{self, Receiver};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Identifiant de l'application (dossier portable, journal, mises à jour, dépôt).
-pub const APP_ID: &str = "better_ssh";
-/// Nom des fichiers publiés (`betterssh.exe`, `betterssh-linux-x86_64`).
-pub const ASSET_BASE: &str = "betterssh";
+pub const APP_ID: &str = "rusty_bssh";
+/// Nom des fichiers publiés (`rusty_bssh.exe`, `rusty_bssh-linux-x86_64`).
+pub const ASSET_BASE: &str = "rusty_bssh";
 
 /// Agent HTTP générique (jamais d'information personnelle).
 pub fn user_agent() -> String {
@@ -154,8 +154,8 @@ impl Tab {
 
 // ─── Application principale ───────────────────────────────────────────────────
 
-/// État global de BetterSSH. Implémente `eframe::App` pour être appelé à chaque frame.
-pub struct BetterSshApp {
+/// État global de Rusty BSSH. Implémente `eframe::App` pour être appelé à chaque frame.
+pub struct RustyBsshApp {
     /// Configuration persistée (thème, terminal, réseau).
     pub config: AppConfig,
     /// État de la barre latérale (liste des profils, dialogue de création).
@@ -206,7 +206,7 @@ pub struct BetterSshApp {
     pub args_rx: Receiver<Vec<String>>,
 }
 
-impl BetterSshApp {
+impl RustyBsshApp {
     /// Initialise l'application : détection du thème OS, chargement config, polices.
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings, args_rx: Receiver<Vec<String>>, rolled_back: Option<String>) -> Self {
         let config = AppConfig::load().unwrap_or_default();
@@ -360,7 +360,7 @@ impl BetterSshApp {
 
 // ─── Boucle principale egui ───────────────────────────────────────────────────
 
-impl eframe::App for BetterSshApp {
+impl eframe::App for RustyBsshApp {
     /// Appelée à chaque frame par eframe (~60 fps). C'est ici que tout le rendu se passe.
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         // Collecte d'abord les événements SSH reçus en async depuis la dernière frame.
@@ -377,7 +377,7 @@ impl eframe::App for BetterSshApp {
 // ─── Raccourcis clavier ───────────────────────────────────────────────────────
 
 /// Traite les raccourcis clavier globaux (indépendants du widget en focus).
-fn handle_keyboard_shortcuts(app: &mut BetterSshApp, ctx: &Context) {
+fn handle_keyboard_shortcuts(app: &mut RustyBsshApp, ctx: &Context) {
     use egui::{Key, Modifiers};
     ctx.input_mut(|i| {
         // Ctrl+T → nouveau profil / nouvelle connexion
@@ -447,7 +447,7 @@ fn handle_keyboard_shortcuts(app: &mut BetterSshApp, ctx: &Context) {
 
 /// Vide les canaux d'événements de toutes les sessions SSH actives
 /// et met à jour le terminal / l'état de connexion de chaque onglet.
-fn poll_session_events(app: &mut BetterSshApp) {
+fn poll_session_events(app: &mut RustyBsshApp) {
     // Sauvegarde asynchrone de l'historique quand une commande a été ajoutée.
     // L'encryption age est lente (~1 s) → spawn_blocking pour ne pas bloquer l'UI.
     for tab in &mut app.tabs {
@@ -580,7 +580,7 @@ fn poll_session_events(app: &mut BetterSshApp) {
 
 // ─── Charte Rusty Suite : réseau, langues, mise à jour ───────────────────────
 
-impl BetterSshApp {
+impl RustyBsshApp {
     /// Enregistre les réglages communs (langue, mises à jour).
     pub fn save_settings(&self) {
         if let Err(e) = rusty_core::settings::save(&self.work_dir, &self.settings) {

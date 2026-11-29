@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 // =============================================================================
-// BetterSSH : point d'entrée
+// Rusty BSSH : point d'entrée
 //
 // Avant l'interface : dossier de données (portable, ou ancien `~/.betterssh` s'il
 // contient déjà des profils), journal, réglages (l'ancien choix de langue est repris),
@@ -17,6 +17,7 @@ mod assets;
 mod config;
 mod history;
 mod i18n;
+mod migrate;
 mod network;
 mod ssh;
 mod ui;
@@ -27,6 +28,8 @@ use egui::ViewportBuilder;
 use rusty_core::{instance, journal, settings, update};
 
 fn main() -> Result<()> {
+    // Reprise des données de l'ancien nom (`better_ssh-data`) avant toute lecture du dossier.
+    migrate::migrate_legacy_data(app::APP_ID);
     let work_dir = config::AppConfig::config_dir();
     journal::init(app::APP_ID, app::VERSION, &work_dir);
     rusty_core::lang::install_local(i18n::PACKS, &work_dir, app::VERSION);
@@ -55,7 +58,7 @@ fn main() -> Result<()> {
     update::mark_healthy_later(work_dir.clone());
 
     // Runtime tokio actif pendant toute la vie de l'interface : `tokio::spawn` fonctionne
-    // depuis le fil egui et `Handle::current()` est valide dans `BetterSshApp::new`.
+    // depuis le fil egui et `Handle::current()` est valide dans `RustyBsshApp::new`.
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let _guard = rt.enter();
 
@@ -74,7 +77,7 @@ fn main() -> Result<()> {
     eframe::run_native(
         assets::APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(app::BetterSshApp::new(cc, settings, args_rx, rolled_back)))),
+        Box::new(move |cc| Ok(Box::new(app::RustyBsshApp::new(cc, settings, args_rx, rolled_back)))),
     )
     .map_err(|e| anyhow::anyhow!("eframe : {e}"))?;
     Ok(())

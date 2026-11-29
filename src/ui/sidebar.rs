@@ -1,6 +1,6 @@
 /// Barre latérale gauche : liste des profils de connexion avec recherche,
 /// tri et bouton de création. Double-clic sur un profil → ouvre un onglet SSH.
-use crate::app::BetterSshApp;
+use crate::app::RustyBsshApp;
 use crate::config::{AuthMethod, ConnectionProfile, MasterKeyCheck, Vault};
 use crate::ui::icons as ph;
 use egui::Ui;
@@ -43,7 +43,7 @@ impl SidebarState {
 
 // ─── Rendu egui ──────────────────────────────────────────────────────────────
 
-pub fn render(app: &mut BetterSshApp, ui: &mut Ui) {
+pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
     ui.heading(&app.lang.sidebar_title);
     ui.separator();
 
@@ -315,7 +315,7 @@ enum DialogAction { Save, Connect, Cancel, None }
 
 /// Fenêtre modale de création ou d'édition d'un profil SSH.
 /// Travaille sur un clone pour éviter les double-borrows de `app.sidebar`.
-fn render_profile_dialog(app: &mut BetterSshApp, ctx: &egui::Context) {
+fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
     // Clone temporaire : édité dans la fenêtre, réintégré seulement si Save/Connect.
     // IMPORTANT : pas d'hydratation automatique ici — elle écraserait les saisies de
     // l'utilisateur à chaque frame. L'hydratation a lieu une seule fois dans les

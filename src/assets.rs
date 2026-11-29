@@ -6,7 +6,7 @@
 
 /// Nom de l'application affiché dans la barre de titre et les menus.
 /// (Le nom Cargo est en minuscules ; on garde la casse d'affichage ici.)
-pub const APP_NAME: &str = "BetterSSH";
+pub const APP_NAME: &str = "Rusty BSSH";
 
 /// Version sémantique (ex. "0.1.0"), lue depuis Cargo.toml à la compilation.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
