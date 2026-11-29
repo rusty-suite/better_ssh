@@ -406,6 +406,12 @@ fn render_preferences(app: &mut RustyBsshApp, ctx: &Context) {
         .collapsible(false)
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                // ── Mises à jour : réglage commun du kit ───────────────────────
+                let (lbl, help, on, off) = (app.kit_lang.t("kit.check_updates"), app.kit_lang.t("kit.check_updates_help"), app.kit_lang.t("kit.update_on"), app.kit_lang.t("kit.update_off"));
+                if rusty_ui::update_toggle_row(ui, &mut app.settings.common.check_updates, &lbl, &help, &on, &off) {
+                    app.save_settings();
+                }
+                ui.add_space(8.0);
                 // ── Section Police du terminal ─────────────────────────────────
                 ui.heading(&app.lang.prefs_font);
                 ui.separator();

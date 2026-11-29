@@ -2,7 +2,7 @@
 /// Toutes les constantes textuelles sont lues depuis Cargo.toml à la compilation
 /// via `env!` — modifier Cargo.toml suffit, ce fichier ne nécessite aucune retouche.
 ///
-/// Pour changer l'icône : remplacer assets/icon.png et assets/icon.ico.
+/// Pour changer l'icône : remplacer les logo-app-*.png de assets/img (icon.ico est régénéré par build.rs).
 
 /// Nom de l'application affiché dans la barre de titre et les menus.
 /// (Le nom Cargo est en minuscules ; on garde la casse d'affichage ici.)
@@ -24,4 +24,4 @@ pub const APP_REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 pub const APP_LICENSE: &str = env!("CARGO_PKG_LICENSE");
 
 /// Octets bruts de l'icône PNG 256×256 (Linux, barre de titre egui).
-pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+pub const ICON_PNG: &[u8] = include_bytes!("../assets/img/logo-app-256.png");
