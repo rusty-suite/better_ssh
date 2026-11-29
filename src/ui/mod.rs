@@ -97,8 +97,9 @@ fn render_header(app: &mut BetterSshApp, ctx: &Context) -> ChromeAction {
     rusty_ui::app_header(ctx, &mut app.logo, &info, &code)
 }
 
-/// Barre des sessions : onglets à gauche, outils (scan réseau, snippets, À propos)
-/// à droite.
+/// Barre des sessions : onglets à gauche, outils (scan réseau, snippets) à droite.
+/// Langue et Paramètres sont dans l'en-tête de la charte ; À propos est dans les
+/// Paramètres (comme les applications de référence).
 fn render_session_bar(app: &mut BetterSshApp, ctx: &Context) {
     let panel = egui::TopBottomPanel::top("session_bar")
         .frame(
@@ -111,10 +112,6 @@ fn render_session_bar(app: &mut BetterSshApp, ctx: &Context) {
             ui.horizontal(|ui| {
                 tab_bar::render(app, ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let about = rusty_ui::texts(ui.ctx()).about.clone();
-                    if rusty_ui::icon_button(ui, ph::INFO, &about).clicked() {
-                        app.show_about = true;
-                    }
                     if rusty_ui::icon_button(ui, ph::CODE, &app.lang.snip_window_title).clicked() {
                         app.show_snippets = !app.show_snippets;
                     }
@@ -398,7 +395,7 @@ fn shortcut(ui: &mut egui::Ui, keys: &str, desc: &str) {
 
 // ─── Fenêtre de préférences ───────────────────────────────────────────────────
 
-/// Fenêtre de préférences : police du terminal, réseau (À propos : fenêtre du kit).
+/// Fenêtre de préférences : police du terminal, réseau, et accès à la fenêtre À propos du kit.
 fn render_preferences(app: &mut BetterSshApp, ctx: &Context) {
     let mut open = app.show_preferences;
 
@@ -513,7 +510,13 @@ fn render_preferences(app: &mut BetterSshApp, ctx: &Context) {
                 if ui.button(ph::with_text(ph::FLOPPY_DISK, &app.lang.prefs_save)).clicked() {
                     app.save_config();
                 }
+                ui.add_space(4.0);
 
+                // ── À propos : bouton standard du kit, comme dans les Paramètres de la charte ──
+                let about = rusty_ui::texts(ui.ctx()).about.clone();
+                if rusty_ui::button(ui, &about, rusty_ui::ButtonKind::Secondary).clicked() {
+                    app.show_about = true;
+                }
             });
         });
 
