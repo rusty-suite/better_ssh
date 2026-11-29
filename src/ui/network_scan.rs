@@ -6,6 +6,7 @@ use crate::i18n::Lang;
 use crate::ui::icons as ph;
 use crossbeam_channel::Receiver;
 use egui::Ui;
+use rusty_ui::rusty_logo::{Logo, LogoAnim};
 
 // ─── Action retournée au parent ───────────────────────────────────────────────
 
@@ -41,6 +42,8 @@ pub struct NetworkScanState {
     show_params: bool,
     /// Filtre texte appliqué à la table des résultats.
     filter: String,
+    /// Logo de 16 px du scan : garde son statut final 1 s avant de disparaître (charte, 04).
+    logo: Logo,
 }
 
 impl NetworkScanState {
@@ -62,13 +65,14 @@ impl NetworkScanState {
             event_rx: None,
             show_params: true,
             filter: String::new(),
+            logo: Logo::new(LogoAnim::Scan),
         }
     }
 
     // ─── Lancement / arrêt du scan ────────────────────────────────────────────
 
     /// Parse la plage cible et démarre le scan en arrière-plan (tokio::spawn).
-    fn start_scan(&mut self, lang: &Lang) {
+    fn start_scan(&mut self, lang: &Lang, now: f64) {
         let ips = match NetworkScanner::parse_range(&self.params.target) {
             Ok(i) => i,
             Err(e) => {
@@ -82,6 +86,7 @@ impl NetworkScanState {
         self.event_rx = Some(rx);
         self.results.clear();
         self.scanning = true;
+        self.logo.start(now);
         self.progress = (0, ips.len());
         self.error = None;
 
@@ -95,6 +100,7 @@ impl NetworkScanState {
     /// Interrompt le scan en cours (les événements restants sont abandonnés).
     fn stop_scan(&mut self) {
         self.scanning = false;
+        self.logo.acknowledge(0.0); // arrêt voulu : pas de statut final à montrer
         self.event_rx = None; // le Sender dans la tâche tokio détectera la déconnexion
     }
 
@@ -107,7 +113,7 @@ impl NetworkScanState {
     // ─── Collecte des événements asynchrones ──────────────────────────────────
 
     /// À appeler à chaque frame pour vider le canal d'événements du scanner.
-    fn poll_events(&mut self) {
+    fn poll_events(&mut self, now: f64) {
         let rx = match self.event_rx.as_ref() {
             Some(r) => r,
             None => return,
@@ -123,12 +129,14 @@ impl NetworkScanState {
                 }
                 Ok(ScanEvent::Finished) => {
                     self.scanning = false;
+                    self.logo.finish(true, now);
                     self.event_rx = None;
                     break;
                 }
                 Ok(ScanEvent::Error(e)) => {
                     self.error = Some(e);
                     self.scanning = false;
+                    self.logo.finish(false, now);
                     self.event_rx = None;
                     break;
                 }
@@ -143,7 +151,8 @@ impl NetworkScanState {
 /// Affiche le panneau complet et retourne une éventuelle action vers l'app parente.
 pub fn render(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) -> ScanAction {
     // Collecte d'abord les résultats arrivés depuis la dernière frame.
-    state.poll_events();
+    let now = ui.input(|i| i.time);
+    state.poll_events(now);
 
     let mut action = ScanAction::None;
 
@@ -151,7 +160,7 @@ pub fn render(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) -> ScanAct
     ui.separator();
 
     // ── Paramètres ────────────────────────────────────────────────────────────
-    render_params_panel(state, ui, lang);
+    render_params_panel(state, ui, lang, now);
 
     // ── Messages d'état ───────────────────────────────────────────────────────
     if let Some(err) = &state.error.clone() {
@@ -175,6 +184,11 @@ pub fn render(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) -> ScanAct
                 .animate(state.scanning),
         );
     }
+    // Indicateur « en cours » puis statut final (point vert / rouge) visible 1 s.
+    if state.logo.showing(now) {
+        rusty_ui::rusty_logo::ui::logo(ui, &mut state.logo, 16.0);
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+    }
 
     ui.separator();
 
@@ -195,7 +209,7 @@ pub fn render(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) -> ScanAct
 }
 
 /// Affiche le bloc de paramètres (pliable) avec boutons Scanner / Arrêter / Réinitialiser.
-fn render_params_panel(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) {
+fn render_params_panel(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang, now: f64) {
     // En-tête cliquable pour plier/déplier les paramètres.
     ui.horizontal(|ui| {
         let arrow = if state.show_params { "v" } else { ">" };
@@ -212,7 +226,7 @@ fn render_params_panel(state: &mut NetworkScanState, ui: &mut Ui, lang: &Lang) {
                 ui.add_enabled(false, egui::Button::new(&lang.scan_running));
             } else {
                 if ui.button(&lang.scan_start).clicked() {
-                    state.start_scan(lang);
+                    state.start_scan(lang, now);
                 }
                 if ui.button(&lang.scan_reset).on_hover_text(&lang.scan_reset_hint).clicked() {
                     state.reset_params();

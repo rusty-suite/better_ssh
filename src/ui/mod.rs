@@ -411,6 +411,10 @@ fn render_preferences(app: &mut RustyBsshApp, ctx: &Context) {
                 if rusty_ui::update_toggle_row(ui, &mut app.settings.common.check_updates, &lbl, &help, &on, &off) {
                     app.save_settings();
                 }
+                // Vérification manuelle : ignore le délai de 24 h.
+                if ui.add_enabled(app.update_rx.is_none(), egui::Button::new(app.kit_lang.t("kit.update_check_now"))).clicked() {
+                    app.start_update_check(true);
+                }
                 ui.add_space(8.0);
                 // ── Section Police du terminal ─────────────────────────────────
                 ui.heading(&app.lang.prefs_font);

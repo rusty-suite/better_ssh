@@ -16,7 +16,7 @@ use crate::ui::{
 };
 use egui::{Context, FontId, TextStyle};
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::Tone;
 use std::sync::mpsc::{self, Receiver};
@@ -201,7 +201,9 @@ pub struct RustyBsshApp {
     pub net_rx: Option<Receiver<bool>>,
     pub lang_rx: Option<Receiver<Result<usize, String>>>,
     pub update: Option<Release>,
-    pub update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    pub update_rx: Option<Receiver<UpdateStatus>>,
+    /// Vrai quand la vérification en cours vient du bouton « Vérifier maintenant » (résultat à afficher).
+    pub manual_check: bool,
     pub install_rx: Option<Receiver<Result<(), String>>>,
     pub args_rx: Receiver<Vec<String>>,
 }
@@ -252,6 +254,7 @@ impl RustyBsshApp {
             lang_rx: None,
             update: None,
             update_rx: None,
+            manual_check: false,
             install_rx: None,
             args_rx,
         };
@@ -610,11 +613,7 @@ impl RustyBsshApp {
                 });
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
-                    let (tx, rx) = mpsc::channel();
-                    std::thread::spawn(move || {
-                        let _ = tx.send(update::check(APP_ID, ASSET_BASE, VERSION, &user_agent()).map_err(|e| e.to_string()));
-                    });
-                    self.update_rx = Some(rx);
+                    self.start_update_check(false);
                 }
             }
         }
@@ -626,9 +625,30 @@ impl RustyBsshApp {
         }
         if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
+            let manual = std::mem::take(&mut self.manual_check);
             match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+                UpdateStatus::Available(release) => {
+                    self.update = Some(release);
+                    // Vérification manuelle : ouvre directement le flux d'installation existant.
+                    if manual {
+                        self.show_update = true;
+                    }
+                }
+                UpdateStatus::UpToDate => {
+                    if manual {
+                        self.toasts.push(Tone::Success, self.kit_lang.t("kit.update_up_to_date"), "");
+                    }
+                }
+                // Message discret, jamais bloquant (charte 09).
+                UpdateStatus::RateLimited => {
+                    self.toasts.push(Tone::Warning, self.kit_lang.t("kit.update_rate_limited"), "");
+                }
+                UpdateStatus::Failed(e) => {
+                    log::warn!("Vérification des mises à jour impossible : {e}");
+                    if manual {
+                        self.toasts.push(Tone::Error, self.kit_lang.t("kit.update_failed"), e);
+                    }
+                }
             }
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -650,6 +670,26 @@ impl RustyBsshApp {
         if self.args_rx.try_iter().count() > 0 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
+    }
+
+    /// Lance la vérification en tâche de fond : automatique (au plus une fois par 24 h) ou manuelle
+    /// (ignore ce délai). Sans effet si une vérification est déjà en cours.
+    pub fn start_update_check(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        self.manual_check = manual;
+        let (dir, ua) = (self.work_dir.clone(), user_agent());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let status = if manual {
+                update::check_now(&dir, APP_ID, ASSET_BASE, VERSION, &ua)
+            } else {
+                update::check_throttled(&dir, APP_ID, ASSET_BASE, VERSION, &ua)
+            };
+            let _ = tx.send(status);
+        });
+        self.update_rx = Some(rx);
     }
 
     /// Télécharge et installe la mise à jour (fil séparé).

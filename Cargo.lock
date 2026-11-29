@@ -4614,8 +4614,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_core"
-version = "0.4.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+version = "0.5.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
@@ -4631,15 +4631,15 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "rusty_ui"
-version = "0.4.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+version = "0.5.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -4851,7 +4851,7 @@ version = "3.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32824fab5e16e6c4d86dc1ba84489390419a39f97699852b66480bb87d297ed8"
 dependencies = [
- "dirs 5.0.1",
+ "dirs 4.0.0",
 ]
 
 [[package]]
