@@ -8,6 +8,11 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.4.1] - 2026-11-29
+
+### Corrigé
+- Kit rusty_kit v0.3.4 : le champ chemin ne bloque plus la sélection des autres champs.
+
 ### Modifié
 - Barre du haut conforme à la charte : le bouton À propos n'est plus dans la barre des
   sessions, il est dans la fenêtre Paramètres (bouton du kit).
