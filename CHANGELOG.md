@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Profil non verrouillé : sans mot de passe maître, les mots de passe et phrases secrètes sont quand même enregistrés (chiffrés par une clé liée à l'utilisateur : DPAPI sous Windows, fichier 0600 ailleurs) et utilisés pour se connecter. Un bandeau non bloquant l'indique et propose de définir un mot de passe maître ; le passage verrouillé / non verrouillé est sans perte (copie `vault.toml.bak-…` conservée).
+- Champ mot de passe : huit points fixes indiquent qu'un secret est déjà enregistré (sans le déchiffrer ni révéler sa longueur) ; le laisser intact ne le réécrit pas, et un bouton « Effacer » le supprime.
+
+### Corrigé
+- Le mot de passe saisi n'était pas conservé quand aucune clé maître n'était renseignée.
+- Données préservées à la mise à jour : un `vault.toml`, `config.toml` ou `profiles.toml` illisible n'est plus remplacé par des valeurs par défaut ; une copie `<nom>.bak-<date>` est conservée et un avertissement est affiché. Un profil invalide n'empêche plus de lire les autres.
+- Champs absents des anciens fichiers (profils, réglages) pris en charge par des valeurs par défaut ; écritures des fichiers de données atomiques ; copie unique avant la migration du coffre v1.
+
 ## [0.7.0] - 2026-11-29
 
 ### Modifié

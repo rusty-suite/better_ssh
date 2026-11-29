@@ -4609,6 +4609,7 @@ dependencies = [
  "toml 0.8.23",
  "ureq",
  "vt100",
+ "windows-sys 0.59.0",
  "winresource",
  "zeroize",
 ]

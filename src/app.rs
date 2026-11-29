@@ -236,7 +236,9 @@ pub struct RustyBsshApp {
 impl RustyBsshApp {
     /// Initialise l'application : détection du thème OS, chargement config, polices.
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings, args_rx: Receiver<Vec<String>>, rolled_back: Option<String>) -> Self {
-        let config = AppConfig::load().unwrap_or_default();
+        let load_report = AppConfig::load_from(&AppConfig::config_dir());
+        let config_backups = load_report.backups;
+        let config = load_report.config;
 
         // Thème et polices de la charte, taille de police du terminal sauvegardée.
         setup_fonts(&cc.egui_ctx, config.terminal.font_size);
@@ -286,6 +288,15 @@ impl RustyBsshApp {
             install_rx: None,
             args_rx,
         };
+        app.open_unlocked_vault_if_applicable();
+        // Fichier de données illisible : copie `.bak-<date>` conservée, l'utilisateur est prévenu.
+        if !config_backups.is_empty() {
+            let names: Vec<String> = config_backups.iter()
+                .filter_map(|b| b.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .collect();
+            let text = app.lang.data_unreadable_text.replace("{files}", &names.join(", "));
+            app.toasts.push(Tone::Warning, app.lang.data_unreadable_title.clone(), text);
+        }
         if let Some(v) = rolled_back {
             let text = app.kit_lang.tf("kit.update_restored_text", &[("version", &v)]);
             app.toasts.push(Tone::Warning, app.kit_lang.t("kit.update_restored"), text);
@@ -387,6 +398,38 @@ impl RustyBsshApp {
         self.config.profiles = self.sidebar.profiles.clone();
         if let Err(e) = self.config.save() {
             log::error!("Erreur lors de la sauvegarde de la configuration : {e}");
+        }
+    }
+
+    /// Ouvre automatiquement le coffre en mode non verrouillé (aucun mot de passe maître
+    /// défini) : les secrets sont alors enregistrés et utilisés sans saisie de clé. Un coffre
+    /// protégé par mot de passe maître reste fermé jusqu'au déverrouillage.
+    pub fn open_unlocked_vault_if_applicable(&mut self) {
+        if self.vault.is_some() || crate::config::Vault::mode() == crate::config::VaultMode::Locked {
+            return;
+        }
+        match crate::config::Vault::open_local() {
+            Ok(v) => {
+                self.vault = Some(v);
+                self.hydrate_profiles_from_vault();
+            }
+            Err(e) => log::error!("Profil non verrouillé indisponible : {e}"),
+        }
+    }
+
+    /// Définit un mot de passe maître : rechiffre sans perte le coffre non verrouillé.
+    pub fn set_master_password(&mut self, key: &str) {
+        let Some(vault) = self.vault.as_ref().filter(|v| v.is_local()) else { return };
+        match vault.lock_with_master(key) {
+            Ok(locked) => {
+                self.vault = Some(locked);
+                self.sidebar.vault_error = None;
+                self.toasts.push(Tone::Success, self.lang.vault_local_set_btn.clone(), String::new());
+            }
+            Err(e) => {
+                log::error!("Verrouillage du coffre impossible : {e}");
+                self.sidebar.vault_error = Some(e.to_string());
+            }
         }
     }
 
