@@ -1,8 +1,8 @@
-//! Textes de BetterSSH.
+//! Textes de Rusty BSSH.
 //!
 //! Le chargement (packs intégrés, copie locale, mise à jour depuis GitHub, repli sur la
 //! version intégrée puis sur l'anglais) est fait par `rusty_core::lang` (charte Rusty
-//! Suite, section 05). Les écrans de BetterSSH lisent les textes par champs typés
+//! Suite, section 05). Les écrans de Rusty BSSH lisent les textes par champs typés
 //! (`lang.dlg_save_btn`) : la table plate du kit est convertie une fois en `Lang` à
 //! chaque changement de langue, ce qui garde la vérification des clés à la compilation.
 use serde::Deserialize;
@@ -396,7 +396,7 @@ pub fn load_lang(work_dir: &Path, chosen: &str) -> (Lang, rusty_core::Lang) {
 }
 
 /// Convertit la table plate du kit en `Lang` : les clés de premier niveau (sans point)
-/// sont celles de BetterSSH ; l'anglais étant toujours chargé en première couche,
+/// sont celles de Rusty BSSH ; l'anglais étant toujours chargé en première couche,
 /// aucun champ ne peut manquer.
 fn from_kit(kit: &rusty_core::Lang) -> Lang {
     let table: toml::Table = kit
@@ -427,7 +427,7 @@ mod tests {
     use super::*;
 
     fn load(stem: &str) -> Lang {
-        load_lang(&std::env::temp_dir().join("better_ssh_lang_test"), stem).0
+        load_lang(&std::env::temp_dir().join("rusty_bssh_lang_test"), stem).0
     }
 
     /// Toutes les langues intégrées ont exactement les clés de l'anglais.
@@ -448,7 +448,7 @@ mod tests {
     /// Un pack local incomplet garde les traductions intégrées de sa langue.
     #[test]
     fn local_layer_keeps_bundled_translations() {
-        let dir = std::env::temp_dir().join("better_ssh_lang_local");
+        let dir = std::env::temp_dir().join("rusty_bssh_lang_local");
         std::fs::create_dir_all(dir.join("lang")).unwrap();
         std::fs::write(rusty_core::lang::local_file(&dir, "FR_fr"), "dlg_save_btn = \"Perso\"\n").unwrap();
         let (lang, _) = load_lang(&dir, "FR_fr");
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn legacy_choice_strips_extensions() {
-        let dir = std::env::temp_dir().join("better_ssh_lang_legacy");
+        let dir = std::env::temp_dir().join("rusty_bssh_lang_legacy");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("lang_chosen.txt"), "CH_fr\n").unwrap();
         assert_eq!(legacy_choice(&dir).as_deref(), Some("CH_fr"));

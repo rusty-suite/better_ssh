@@ -1,4 +1,4 @@
-# BetterSSH - English (EN) - Universal default
+# Rusty BSSH - English (EN) - Universal default
 lang_name = "English (EN)"
 lang_code = "en"
 app_description = "Multi-tab SSH client with SFTP explorer, network scanner and encrypted vault"
@@ -132,7 +132,7 @@ fe_hover_modified    = "Modified"
 # ── Language window ───────────────────────────────────────────────────────────
 
 # ── Welcome screen ────────────────────────────────────────────────────────────
-welcome_title         = "Welcome to BetterSSH"
+welcome_title         = "Welcome to Rusty BSSH"
 welcome_new           = "New connection"
 welcome_new_hint      = "Ctrl+T"
 welcome_scan          = "Network scan"

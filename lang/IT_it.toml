@@ -1,4 +1,4 @@
-# BetterSSH - Italiano (IT)
+# Rusty BSSH - Italiano (IT)
 lang_name = "Italiano (IT)"
 lang_code = "it"
 app_description = "Client SSH a schede con esploratore SFTP, scansione di rete e cassaforte cifrata"
@@ -122,7 +122,7 @@ fe_hover_access      = "Accesso"
 fe_hover_size        = "Dimensione"
 fe_hover_modified    = "Modificato"
 
-welcome_title     = "Benvenuto in BetterSSH"
+welcome_title     = "Benvenuto in Rusty BSSH"
 welcome_new       = "Nuova connessione"
 welcome_new_hint  = "Ctrl+T"
 welcome_scan      = "Scansione rete"

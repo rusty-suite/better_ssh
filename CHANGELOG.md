@@ -8,6 +8,14 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.5.0] - 2026-11-29
+
+### Modifié
+
+- Renommage de l'application : BetterSSH (`betterssh`) devient **Rusty BSSH** (`rusty_bssh`).
+- Nouveaux noms de fichiers de téléchargement : `rusty_bssh.exe` (Windows) et `rusty_bssh-linux-x86_64` (Linux) ; le dépôt devient `rusty-suite/rusty_bssh` (les anciennes URL sont redirigées par GitHub).
+- Le dossier de données portable `better_ssh-data` est renommé automatiquement en `rusty_bssh-data` au premier lancement : profils, réglages et langues sont conservés.
+
 ## [0.4.1] - 2026-11-29
 
 ### Corrigé
