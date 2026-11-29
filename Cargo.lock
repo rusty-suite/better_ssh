@@ -1016,7 +1016,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e"
 dependencies = [
  "termcolor",
- "unicode-width",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -4571,7 +4571,7 @@ checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
 name = "rusty_bssh"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "age",
  "anyhow",
@@ -4608,14 +4608,15 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "ureq",
+ "vt100",
  "winresource",
  "zeroize",
 ]
 
 [[package]]
 name = "rusty_core"
-version = "0.4.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+version = "0.5.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "chrono",
  "dirs 5.0.1",
@@ -4631,15 +4632,15 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "rusty_ui"
-version = "0.4.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
+version = "0.5.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.5.0#939fa733fa2cf8f9c8a1695a72c06c97a9339891"
 dependencies = [
  "egui",
  "egui-phosphor",
@@ -5559,6 +5560,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
 
 [[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+
+[[package]]
 name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5639,6 +5646,27 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vt100"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "054ff75fb8fa83e609e685106df4faeffdf3a735d3c74ebce97ec557d5d36fd9"
+dependencies = [
+ "itoa",
+ "unicode-width 0.2.3",
+ "vte",
+]
+
+[[package]]
+name = "vte"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+dependencies = [
+ "arrayvec",
+ "memchr",
+]
 
 [[package]]
 name = "walkdir"

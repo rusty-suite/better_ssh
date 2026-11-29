@@ -8,6 +8,32 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.7.0] - 2026-11-29
+
+### Modifié
+- Kit Rusty Suite mis à jour en v0.5.0.
+- Vérification des mises à jour sans API GitHub, au plus une fois par 24 h, avec un bouton « Vérifier maintenant » dans les Préférences.
+
+### Corrigé
+- Connexion SSH refusée malgré des identifiants corrects : le mot de passe est désormais aussi présenté en `keyboard-interactive` (serveurs OpenSSH/PAM qui désactivent `password`), la demande `none` qui bloquait cette méthode avec russh 0.45 n'est plus envoyée en premier.
+- Hôte, utilisateur et port nettoyés avant connexion (espaces, retours à la ligne, `user@hôte`, `hôte:port`, IPv6 entre crochets) ; la résolution et la connexion TCP essaient toutes les adresses (IPv6 et IPv4).
+- Clé privée : la phrase secrète (enregistrée dans le coffre) est enfin utilisée ; clés RSA signées en `rsa-sha2-512` puis `rsa-sha2-256` ; authentification par agent SSH (Unix et Windows).
+- Vérification de la clé d'hôte (`known_hosts`) : approbation de l'empreinte à la première connexion, refus net si la clé change (plus d'acceptation silencieuse).
+- Messages d'erreur précis et traduits : DNS, connexion refusée, délai, négociation, clé d'hôte modifiée, phrase secrète, méthodes d'authentification essayées.
+- Une clé maître de coffre erronée n'écrase plus le coffre et ne lance plus de connexion avec des champs vides.
+- Terminal : taille du PTY calculée depuis le widget et `window-change` au redimensionnement, Entrée envoyée en CR, tabulations sur 8 colonnes, séquences CSI terminées par `~`, effacement de ligne `K`, couleurs 256 / vraies couleurs / fonds, saisie des mots de passe masquée et exclue de l'historique.
+- Le logo d'en-tête suit le travail réel (connexion, SFTP, scan réseau) : jaune, puis vert ou rouge.
+
+### Modifié
+- Terminal réécrit autour d'un vrai émulateur à grille (crate `vt100`) : écran alternatif (vim, nano, htop, less, top), régions de défilement, curseur, historique de défilement à la molette, mode curseur d'application, collage protégé (bracketed paste), caractères larges, 256 couleurs et vraies couleurs, gras / souligné / inverse. Chaque touche part immédiatement vers le serveur (flèches, Début/Fin, Page, F1-F12, Ctrl, Alt, Tab, Échap). Sélection à la souris, copier (Ctrl+Maj+C, ou Ctrl+C avec une sélection), coller (Ctrl+Maj+V, Maj+Inser, clic droit). L'historique des commandes (Ctrl+R) insère le texte dans le terminal ; rien de ce qui est tapé à une invite de mot de passe n'y est enregistré.
+
+### Ajouté
+- Bouton « Reconnecter » dans la barre d'état pour une session terminée.
+- Champ « Phrase secrète de la clé » pour les profils à clé privée.
+- Tests d'intégration contre un serveur SSH en mémoire (mot de passe, keyboard-interactive, ed25519, RSA, clé chiffrée, TOFU, erreurs réseau, PTY).
+
+- Le statut final des chargements (point vert ou rouge du scan réseau) reste visible 1 s avant de disparaître.
+
 ## [0.6.0] - 2026-11-29
 
 ### Ajouté

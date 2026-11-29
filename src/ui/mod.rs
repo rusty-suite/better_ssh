@@ -5,6 +5,7 @@ pub mod file_explorer;
 pub mod icons;
 pub mod network_scan;
 pub mod sidebar;
+pub mod keys;
 pub mod snippets;
 pub mod system_monitor;
 pub mod tab_bar;
@@ -34,6 +35,7 @@ pub fn render(app: &mut RustyBsshApp, ctx: &Context) {
     render_sidebar(app, ctx);
     render_main_area(app, ctx);
     render_modals(app, ctx);
+    render_host_key_dialog(app, ctx);
     match action {
         ChromeAction::Settings => app.show_preferences = !app.show_preferences,
         ChromeAction::About => app.show_about = true,
@@ -204,6 +206,18 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
                 session.send_input(bytes);
             }
         }
+        // Redimensionnement fenêtre/onglet/police : prévient le serveur (`window-change`)
+        // dès que la taille calculée du terminal diffère de la dernière envoyée.
+        {
+            let tab = &mut app.tabs[idx];
+            if tab.connected && tab.terminal.pty_size != tab.terminal.sent_size {
+                if let Some(session) = &tab.session {
+                    let (cols, rows) = tab.terminal.pty_size;
+                    session.resize(cols, rows);
+                    tab.terminal.sent_size = tab.terminal.pty_size;
+                }
+            }
+        }
 
         // Upload SFTP confirmé dans la popup de transfert de fichier.
         if let Some(upload) = app.tabs[idx].terminal.upload_confirmed.take() {
@@ -212,6 +226,41 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
             }
         }
     });
+}
+
+// ─── Approbation d'une clé d'hôte (TOFU) ──────────────────────────────────────
+
+/// Fenêtre affichée quand un serveur présente une clé jamais vue : l'utilisateur compare
+/// l'empreinte, puis approuve (elle est mémorisée dans `known_hosts`) ou annule.
+/// Sans réponse, la connexion est refusée (jamais d'acceptation implicite).
+fn render_host_key_dialog(app: &mut RustyBsshApp, ctx: &Context) {
+    let Some(tab) = app.tabs.iter_mut().find(|t| t.pending_host_key.is_some()) else { return };
+    let Some(prompt) = tab.pending_host_key.clone() else { return };
+    let host = crate::ssh::known_hosts::label(&prompt.host, prompt.port);
+    let mut choice: Option<bool> = None;
+    egui::Window::new(&app.lang.hostkey_title)
+        .id(egui::Id::new("host_key_dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.label(Lang::fmt(&app.lang.hostkey_text, &[("host", &host)]));
+            ui.add_space(6.0);
+            ui.label(Lang::fmt(&app.lang.hostkey_fingerprint, &[("algo", &prompt.algo)]));
+            // Sélectionnable : permet de copier l'empreinte pour la comparer.
+            ui.add(egui::Label::new(egui::RichText::new(&prompt.fingerprint).monospace().strong()).selectable(true));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(&app.lang.hostkey_hint).small().weak());
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(&app.lang.hostkey_trust).clicked() { choice = Some(true); }
+                if ui.button(&app.lang.dlg_cancel_btn).clicked() { choice = Some(false); }
+            });
+        });
+    if let Some(trust) = choice {
+        prompt.reply.answer(trust);
+        tab.pending_host_key = None;
+    }
 }
 
 // ─── Barre de statut ──────────────────────────────────────────────────────────
@@ -227,6 +276,7 @@ fn render_status_bar(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
         ctx,
         &rusty_ui::StatusInfo { online: app.online, languages: &languages, update: update.as_deref(), version: VERSION },
     );
+    let mut reconnect: Option<usize> = None;
     egui::TopBottomPanel::bottom("session_status")
         .frame(
             egui::Frame::new()
@@ -250,11 +300,23 @@ fn render_status_bar(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
                     ui.label(caption(&Lang::fmt_n(&app.lang.status_port, tab.profile.port as usize)).color(tk::TEXT_SECONDARY));
                     ui.separator();
                     ui.label(caption(&tab.profile.display_name()).color(tk::TEXT_PRIMARY));
+                    // Session terminée (erreur ou fermeture) : relance sans repasser par le formulaire.
+                    if tab.session.is_none() && !tab.connecting && !tab.connected
+                        && !tab.profile.host.is_empty()
+                    {
+                        ui.separator();
+                        if ui.small_button(ph::with_text(ph::PLUG, &app.lang.btn_reconnect)).clicked() {
+                            reconnect = Some(app.active_tab);
+                        }
+                    }
                 } else {
                     ui.label(caption(&app.lang.status_no_session).color(tk::TEXT_MUTED));
                 }
             });
         });
+    if let Some(idx) = reconnect {
+        app.reconnect_tab(idx);
+    }
     action
 }
 
@@ -410,6 +472,10 @@ fn render_preferences(app: &mut RustyBsshApp, ctx: &Context) {
                 let (lbl, help, on, off) = (app.kit_lang.t("kit.check_updates"), app.kit_lang.t("kit.check_updates_help"), app.kit_lang.t("kit.update_on"), app.kit_lang.t("kit.update_off"));
                 if rusty_ui::update_toggle_row(ui, &mut app.settings.common.check_updates, &lbl, &help, &on, &off) {
                     app.save_settings();
+                }
+                // Vérification manuelle : ignore le délai de 24 h.
+                if ui.add_enabled(app.update_rx.is_none(), egui::Button::new(app.kit_lang.t("kit.update_check_now"))).clicked() {
+                    app.start_update_check(true);
                 }
                 ui.add_space(8.0);
                 // ── Section Police du terminal ─────────────────────────────────
@@ -834,7 +900,7 @@ fn render_scan_connect_dialog(app: &mut RustyBsshApp, ctx: &Context) {
             format!("{:016x}", rand::thread_rng().gen::<u64>())
         });
 
-        let profile = ConnectionProfile {
+        let mut profile = ConnectionProfile {
             id: profile_id.clone(),
             name,
             host,
@@ -850,6 +916,8 @@ fn render_scan_connect_dialog(app: &mut RustyBsshApp, ctx: &Context) {
             jump_host: None,
             connection_timeout_secs: 30,
         };
+
+        profile.normalize_target();
 
         // Sauvegarde le profil dans la liste.
         match app.sidebar.profiles.iter().position(|p| p.id == profile_id) {

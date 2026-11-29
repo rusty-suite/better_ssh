@@ -1,6 +1,6 @@
 [package]
 name = "rusty_bssh"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 authors = ["rusty-suite"]
 description = "A modern, secure SSH client with multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
@@ -21,8 +21,8 @@ eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 egui_plot = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.4.0" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.0" }
 tokio = { version = "1", features = ["full"] }
 russh = "0.45"
 russh-sftp = "2"
@@ -52,6 +52,7 @@ crossbeam-channel = "0.5"
 image = { version = "0.25", features = ["png"] }
 sys-locale = "0.3"
 ureq = { version = "2", features = ["tls"] }
+vt100 = "0.16"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
