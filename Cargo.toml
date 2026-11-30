@@ -80,6 +80,7 @@ tempfile = "3"
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
+# LTO « thin » : la LTO complète en une seule unité dépassait 1 h 30 de compilation
+# (blocage à l'édition des liens) pour un gain négligeable sur un client SSH.
+lto = "thin"
 strip = true
