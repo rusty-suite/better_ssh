@@ -10,6 +10,12 @@ app_ssh_signal       = "[Signal: {sig}]"
 
 topbar_prefs        = "Einstellungen"
 topbar_scanner_hint = "SSH-Netzwerkscan (F5)"
+fe_dnd_drop_here            = "Ablegen, um nach „{name}“ zu senden"
+fe_dnd_move                 = "{n} Element(e) nach „{name}“ verschieben"
+fe_dnd_items                = "{n} Element(e): auf einem Ordner ablegen"
+fe_dnd_uploading            = "{n} Datei(en) werden nach „{name}“ gesendet…"
+fe_dnd_dirs_skipped         = "Ordner übersprungen: Nur Dateien können gesendet werden"
+topbar_files_hint           = "Ordneransicht (F2)"
 
 tab_close_hint = "Sitzung schließen (Ctrl+W)"
 tab_new_hint   = "Neue Verbindung (Ctrl+T)"

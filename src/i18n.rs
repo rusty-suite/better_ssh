@@ -35,6 +35,12 @@ pub struct Lang {
     // Top bar
     pub topbar_prefs:        String,
     pub topbar_scanner_hint: String,
+    pub fe_dnd_drop_here: String,
+    pub fe_dnd_move: String,
+    pub fe_dnd_items: String,
+    pub fe_dnd_uploading: String,
+    pub fe_dnd_dirs_skipped: String,
+    pub topbar_files_hint: String,
 
     // Tab bar
     pub tab_close_hint: String,

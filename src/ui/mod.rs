@@ -118,6 +118,12 @@ fn render_session_bar(app: &mut RustyBsshApp, ctx: &Context) {
                     if rusty_ui::icon_button(ui, ph::CODE, &app.lang.snip_window_title).clicked() {
                         app.show_snippets = !app.show_snippets;
                     }
+                    // Vue des dossiers (SFTP) de l'onglet actif : sessions SSH seulement.
+                    let ssh_tab = app.tabs.get(app.active_tab).is_some_and(|t| t.serial.is_none());
+                    if ssh_tab && rusty_ui::icon_button(ui, ph::FOLDER_OPEN, &app.lang.topbar_files_hint).clicked() {
+                        let tab = &mut app.tabs[app.active_tab];
+                        tab.show_file_explorer = !tab.show_file_explorer;
+                    }
                     if rusty_ui::icon_button(ui, ph::MAGNIFYING_GLASS, &app.lang.topbar_scanner_hint).clicked() {
                         app.show_network_scan = !app.show_network_scan;
                     }
@@ -152,6 +158,11 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
         let idx = app.active_tab;
         if idx >= app.tabs.len() { return; }
 
+        // Fichiers glissés depuis le système au-dessus d'une session SSH : la vue des
+        // dossiers s'ouvre pour montrer où ils peuvent être déposés.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) && app.tabs[idx].connected && app.tabs[idx].serial.is_none() {
+            app.tabs[idx].show_file_explorer = true;
+        }
         let show_explorer = app.tabs[idx].show_file_explorer;
         let show_monitor  = app.tabs[idx].show_system_monitor;
 
@@ -1013,6 +1024,18 @@ fn handle_sftp_request(app: &mut RustyBsshApp, tab_idx: usize, req: SftpRequest)
                     } else {
                         session.send_sftp(SftpCommand::Delete(path));
                     }
+                }
+            }
+        }
+        SftpRequest::Upload(files) => {
+            for (local, remote) in files {
+                match std::fs::read(&local) {
+                    Ok(content) => {
+                        if let Some(session) = &app.tabs[tab_idx].session {
+                            session.upload_file(content, remote);
+                        }
+                    }
+                    Err(e) => app.tabs[tab_idx].file_explorer.add_toast(format!("{} : {e}", local.display())),
                 }
             }
         }

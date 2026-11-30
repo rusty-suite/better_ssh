@@ -37,6 +37,8 @@ pub enum SftpRequest {
     Mkdir(String),
     CreateFile(String),
     Download { remote: String },
+    /// Fichiers locaux déposés depuis l'explorateur du système : (local, chemin distant).
+    Upload(Vec<(std::path::PathBuf, String)>),
 }
 
 // ─── État ─────────────────────────────────────────────────────────────────────
@@ -58,6 +60,8 @@ pub struct FileExplorerState {
     // Drag & drop
     pub dnd_active: bool,
     pub dnd_hover_target: Option<String>,
+    /// Éléments glissés (sélection, ou l'élément saisi s'il n'en fait pas partie).
+    pub dnd_paths: Vec<String>,
     // Renommage inline
     pub rename_path: Option<String>,
     pub rename_buf: String,
@@ -97,6 +101,7 @@ impl FileExplorerState {
             lasso_end: None,
             dnd_active: false,
             dnd_hover_target: None,
+            dnd_paths: Vec::new(),
             rename_path: None,
             rename_buf: String::new(),
             rename_request_focus: false,
@@ -308,6 +313,8 @@ pub fn render(
     current_uid: Option<u32>,
 ) -> Option<SftpRequest> {
     let mut req: Option<SftpRequest> = None;
+    // Zone de l'explorateur : cible des fichiers déposés depuis le système.
+    let area = ui.max_rect();
 
     state.toasts.retain(|t| t.born.elapsed() < Duration::from_secs(3));
     handle_shortcuts(state, ui, &mut req, lang);
@@ -341,8 +348,112 @@ pub fn render(
         });
     });
 
+    handle_dnd(state, ui, area, lang, &mut req);
     render_toasts(state, ui);
     req
+}
+
+// ─── Glisser-déposer ─────────────────────────────────────────────────────────
+
+/// Dossier de la liste sous le pointeur (hors éléments glissés).
+fn folder_at(state: &FileExplorerState, pos: Pos2) -> Option<String> {
+    state
+        .item_rects
+        .iter()
+        .find(|(path, r)| r.contains(pos) && !state.dnd_paths.contains(path) && state.entries.iter().any(|e| e.is_dir && &e.path == path))
+        .map(|(p, _)| p.clone())
+}
+
+/// Étiquette lisible d'un dossier (« / » pour la racine).
+fn folder_label(path: &str) -> String {
+    let name = filename_of(path);
+    if name.is_empty() { path.to_string() } else { name }
+}
+
+/// Deux usages :
+/// - déplacer des éléments de la liste vers un dossier (fantôme sous le pointeur,
+///   dossier cible encadré, déplacement au relâchement) ;
+/// - envoyer des fichiers déposés depuis l'explorateur du système : la zone s'allume
+///   pendant le survol et indique le dossier de destination (dossier survolé, sinon le
+///   dossier courant ; Windows ne transmet pas toujours la position pendant ce survol).
+fn handle_dnd(state: &mut FileExplorerState, ui: &mut Ui, area: Rect, lang: &crate::i18n::Lang, req: &mut Option<SftpRequest>) {
+    use crate::i18n::Lang;
+    let ctx = ui.ctx().clone();
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("fe_dnd")));
+    let accent = rusty_ui::tokens::ACCENT_RUST;
+    let pointer = ctx.input(|i| i.pointer.hover_pos().or(i.pointer.interact_pos()));
+
+    if state.dnd_active {
+        let target = pointer.and_then(|p| folder_at(state, p));
+        if let Some((_, r)) = target.as_ref().and_then(|t| state.item_rects.iter().find(|(p, _)| p == t)) {
+            painter.rect_filled(r.expand(2.0), 4.0, accent.gamma_multiply(0.18));
+            painter.rect_stroke(r.expand(2.0), 4.0, Stroke::new(2.0, accent), egui::StrokeKind::Outside);
+        }
+        if let Some(p) = pointer {
+            let n = state.dnd_paths.len();
+            let text = match &target {
+                Some(t) => Lang::fmt(&lang.fe_dnd_move, &[("n", &n.to_string()), ("name", &folder_label(t))]),
+                None => Lang::fmt_n(&lang.fe_dnd_items, n),
+            };
+            let galley = painter.layout_no_wrap(text, FontId::proportional(12.0), Color32::WHITE);
+            let rect = Rect::from_min_size(p + Vec2::new(16.0, 12.0), galley.size() + Vec2::new(16.0, 8.0));
+            painter.rect_filled(rect, 6.0, Color32::from_rgba_unmultiplied(30, 30, 40, 230));
+            painter.rect_stroke(rect, 6.0, Stroke::new(1.0, accent), egui::StrokeKind::Inside);
+            painter.galley(rect.min + Vec2::new(8.0, 4.0), galley, Color32::WHITE);
+        }
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if ctx.input(|i| i.pointer.any_released()) {
+            let paths = std::mem::take(&mut state.dnd_paths);
+            if let Some(dest) = target {
+                state.add_toast(Lang::fmt(&lang.fe_dnd_move, &[("n", &paths.len().to_string()), ("name", &folder_label(&dest))]));
+                state.selected.clear();
+                *req = Some(SftpRequest::MovePaths { paths, dest });
+            }
+            state.dnd_active = false;
+        }
+        state.dnd_hover_target = None;
+        ctx.request_repaint();
+        return;
+    }
+
+    let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+    let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+    if !hovering && dropped.is_empty() {
+        state.dnd_hover_target = None;
+        return;
+    }
+    let target = pointer.filter(|p| area.contains(*p)).and_then(|p| folder_at(state, p)).unwrap_or_else(|| state.current_path.clone());
+    if hovering {
+        painter.rect_filled(area.shrink(4.0), 8.0, accent.gamma_multiply(0.12));
+        painter.rect_stroke(area.shrink(4.0), 8.0, Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+        let text = Lang::fmt_name(&lang.fe_dnd_drop_here, &folder_label(&target));
+        let galley = painter.layout(text, FontId::proportional(15.0), Color32::WHITE, (area.width() - 60.0).max(120.0));
+        let rect = Rect::from_center_size(area.center(), galley.size() + Vec2::new(28.0, 18.0));
+        painter.rect_filled(rect, 8.0, Color32::from_rgba_unmultiplied(30, 30, 40, 235));
+        painter.galley(rect.min + Vec2::new(14.0, 9.0), galley, Color32::WHITE);
+        state.dnd_hover_target = Some(target.clone());
+        ctx.request_repaint();
+    }
+    if !dropped.is_empty() {
+        // Dossiers ignorés : l'envoi SFTP de Rusty BSSH porte sur des fichiers.
+        let (files, dirs): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|p| p.is_file());
+        if !dirs.is_empty() {
+            state.add_toast(lang.fe_dnd_dirs_skipped.clone());
+        }
+        if !files.is_empty() {
+            let base = target.trim_end_matches('/').to_string();
+            let list: Vec<(std::path::PathBuf, String)> = files
+                .into_iter()
+                .map(|f| {
+                    let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    (f, format!("{base}/{name}"))
+                })
+                .collect();
+            state.add_toast(Lang::fmt(&lang.fe_dnd_uploading, &[("n", &list.len().to_string()), ("name", &folder_label(&target))]));
+            *req = Some(SftpRequest::Upload(list));
+        }
+        state.dnd_hover_target = None;
+    }
 }
 
 // ─── Panneau latéral ─────────────────────────────────────────────────────────
@@ -598,7 +709,8 @@ fn render_list(
                         // Placeholders pour les colonnes restantes
                         ui.label(""); ui.label(""); ui.label("");
                     } else {
-                        let resp = ui.selectable_label(is_sel, ph::with_text(icon, &entry.name));
+                        // Glissable : un élément saisi peut être déposé sur un dossier.
+                        let resp = ui.selectable_label(is_sel, ph::with_text(icon, &entry.name)).interact(egui::Sense::click_and_drag());
 
                         let tip = format!(
                             "{}: {}\n{}: {}\n{} ({}): {}\n{}: {}\n{}: {}",
@@ -965,6 +1077,14 @@ fn handle_item(
     resp: &egui::Response,
     req: &mut Option<SftpRequest>,
 ) {
+    // Saisie pour glisser : toute la sélection si l'élément en fait partie.
+    if resp.drag_started() {
+        state.dnd_paths = if state.selected.contains(path) { state.selected.iter().cloned().collect() } else { vec![path.to_string()] };
+        state.dnd_active = true;
+        state.lasso_start = None;
+        state.lasso_end = None;
+        return;
+    }
     if resp.double_clicked() {
         if is_dir {
             *req = Some(state.navigate_to(path.to_string()));

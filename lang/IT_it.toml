@@ -10,6 +10,12 @@ app_ssh_signal       = "[Segnale: {sig}]"
 
 topbar_prefs        = "Preferenze"
 topbar_scanner_hint = "Scansione rete SSH (F5)"
+fe_dnd_drop_here            = "Rilascia per inviare in «{name}»"
+fe_dnd_move                 = "Sposta {n} elemento/i in «{name}»"
+fe_dnd_items                = "{n} elemento/i: rilascia su una cartella"
+fe_dnd_uploading            = "Invio di {n} file in «{name}»…"
+fe_dnd_dirs_skipped         = "Cartelle ignorate: si possono inviare solo file"
+topbar_files_hint           = "Vista cartelle (F2)"
 
 tab_close_hint = "Chiudi sessione (Ctrl+W)"
 tab_new_hint   = "Nuova connessione (Ctrl+T)"

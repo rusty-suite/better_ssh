@@ -10,6 +10,12 @@ app_ssh_signal       = "[Signal : {sig}]"
 
 topbar_prefs        = "Préférences"
 topbar_scanner_hint = "Scan réseau SSH (F5)"
+fe_dnd_drop_here            = "Déposer pour envoyer dans « {name} »"
+fe_dnd_move                 = "Déplacer {n} élément(s) vers « {name} »"
+fe_dnd_items                = "{n} élément(s) : déposez sur un dossier"
+fe_dnd_uploading            = "Envoi de {n} fichier(s) vers « {name} »…"
+fe_dnd_dirs_skipped         = "Dossiers ignorés : seuls les fichiers peuvent être envoyés"
+topbar_files_hint           = "Vue des dossiers (F2)"
 
 tab_close_hint = "Fermer la session (Ctrl+W)"
 tab_new_hint   = "Nouvelle connexion (Ctrl+T)"
