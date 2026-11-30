@@ -4,6 +4,7 @@
 pub mod file_explorer;
 pub mod icons;
 pub mod network_scan;
+pub mod serial_dialog;
 pub mod sidebar;
 pub mod keys;
 pub mod snippets;
@@ -200,7 +201,8 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
             || app.show_preferences
             || app.show_snippets
             || app.show_network_scan
-            || app.pending_scan_connect.is_some();
+            || app.pending_scan_connect.is_some()
+            || app.serial_dialog.is_some();
         if let Some(bytes) = terminal::render(&mut app.tabs[idx].terminal, ui, modal_open, &app.lang) {
             if let Some(session) = &app.tabs[idx].session {
                 session.send_input(bytes);
@@ -295,9 +297,14 @@ fn render_status_bar(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
                     };
                     ui.label(caption(status).color(color));
                     ui.separator();
-                    ui.label(caption(&format!("{}@{}", tab.profile.username, tab.profile.host)).color(tk::TEXT_SECONDARY));
-                    ui.separator();
-                    ui.label(caption(&Lang::fmt_n(&app.lang.status_port, tab.profile.port as usize)).color(tk::TEXT_SECONDARY));
+                    if let Some(serial) = &tab.serial {
+                        // Liaison série : port et format de trame (« COM3 · 9600 8N1 »).
+                        ui.label(caption(&format!("{} · {}", serial.port, serial.summary())).color(tk::TEXT_SECONDARY));
+                    } else {
+                        ui.label(caption(&format!("{}@{}", tab.profile.username, tab.profile.host)).color(tk::TEXT_SECONDARY));
+                        ui.separator();
+                        ui.label(caption(&Lang::fmt_n(&app.lang.status_port, tab.profile.port as usize)).color(tk::TEXT_SECONDARY));
+                    }
                     ui.separator();
                     ui.label(caption(&tab.profile.display_name()).color(tk::TEXT_PRIMARY));
                     // Session terminée (erreur ou fermeture) : relance sans repasser par le formulaire.
@@ -330,6 +337,10 @@ fn render_modals(app: &mut RustyBsshApp, ctx: &Context) {
 
     if app.telnet_dialog.is_some() {
         render_telnet_dialog(app, ctx);
+    }
+
+    if app.serial_dialog.is_some() {
+        serial_dialog::render(app, ctx);
     }
 
     if app.show_preferences {

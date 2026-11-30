@@ -4,7 +4,8 @@
 use crate::config::{AppConfig, AuthMethod, ConnectionProfile, Vault};
 use crate::i18n::Lang;
 use crate::network::scanner::ScanResult;
-use crate::network::TelnetSession;
+use crate::network::serial::SerialSettings;
+use crate::network::{SerialSession, TelnetSession};
 use crate::ssh::session::{HostKeyPrompt, SessionEvent, SftpCommand, SftpOp, SshSession};
 use crate::ui::{
     file_explorer::FileExplorerState,
@@ -39,12 +40,13 @@ pub struct Settings {
     pub common: CommonSettings,
 }
 
-// ─── Session unifiée (SSH ou Telnet) ─────────────────────────────────────────
+// ─── Session unifiée (SSH, Telnet ou série) ────────────────────────────────────────
 
-/// Enveloppe une session SSH ou Telnet derrière une interface commune.
+/// Enveloppe une session SSH, Telnet ou série derrière une interface commune.
 pub enum AnySession {
     Ssh(SshSession),
     Telnet(TelnetSession),
+    Serial(SerialSession),
 }
 
 impl AnySession {
@@ -52,21 +54,24 @@ impl AnySession {
         match self {
             Self::Ssh(s)    => s.send_input(data),
             Self::Telnet(t) => t.send_input(data),
+            Self::Serial(s) => s.send_input(data),
         }
     }
     pub fn try_recv(&self) -> Option<SessionEvent> {
         match self {
             Self::Ssh(s)    => s.try_recv(),
             Self::Telnet(t) => t.try_recv(),
+            Self::Serial(s) => s.try_recv(),
         }
     }
     pub fn disconnect(&self) {
         match self {
             Self::Ssh(s)    => s.disconnect(),
             Self::Telnet(t) => t.disconnect(),
+            Self::Serial(s) => s.disconnect(),
         }
     }
-    /// Commandes SFTP : SSH uniquement, ignorées pour Telnet.
+    /// Commandes SFTP : SSH uniquement, ignorées pour Telnet et la liaison série.
     pub fn send_sftp(&self, cmd: SftpCommand) {
         if let Self::Ssh(s) = self { s.send_sftp(cmd); }
     }
@@ -150,6 +155,9 @@ pub struct Tab {
     /// Secret (mot de passe ou phrase secrète) gardé en mémoire pour « Reconnecter »,
     /// effacé de la mémoire à la fermeture de l'onglet.
     pub secret: Option<zeroize::Zeroizing<String>>,
+    /// Réglages de l'onglet s'il s'agit d'une liaison série (None = SSH) :
+    /// « Reconnecter » rouvre alors le même port avec les mêmes réglages.
+    pub serial: Option<SerialSettings>,
 }
 
 impl Tab {
@@ -167,6 +175,7 @@ impl Tab {
             connecting: false,
             pending_host_key: None,
             secret: None,
+            serial: None,
         }
     }
 }
@@ -203,6 +212,8 @@ pub struct RustyBsshApp {
     pub pending_scan_connect: Option<ScanConnectDialog>,
     /// Dialogue de connexion Telnet (None = fermé).
     pub telnet_dialog: Option<TelnetDialog>,
+    /// Fenêtre de connexion série (None = fermée).
+    pub serial_dialog: Option<crate::ui::serial_dialog::SerialDialog>,
     /// Langue active de l'interface.
     pub lang: Lang,
     /// Répertoire de travail (config, vault, lang…).
@@ -266,6 +277,7 @@ impl RustyBsshApp {
             vault: None,
             pending_scan_connect: None,
             telnet_dialog: None,
+            serial_dialog: None,
             lang,
             work_dir,
             kit_lang,
@@ -346,8 +358,13 @@ impl RustyBsshApp {
         tab.connecting = true;
         tab.connected = false;
         tab.pending_host_key = None;
-        let secret = tab.secret.as_ref().map(|s| s.to_string());
-        tab.session = Some(AnySession::Ssh(SshSession::connect(tab.profile.clone(), secret, size)));
+        tab.session = Some(match &tab.serial {
+            Some(settings) => AnySession::Serial(SerialSession::connect(settings.clone())),
+            None => {
+                let secret = tab.secret.as_ref().map(|s| s.to_string());
+                AnySession::Ssh(SshSession::connect(tab.profile.clone(), secret, size))
+            }
+        });
         self.op_failed = false;
     }
 
@@ -375,6 +392,18 @@ impl RustyBsshApp {
                 self.active_tab = self.tabs.len() - 1;
             }
         }
+    }
+
+    /// Ouvre un onglet de liaison série (le port sert d'« hôte » dans la barre d'état).
+    pub fn open_serial(&mut self, settings: SerialSettings) {
+        let profile = ConnectionProfile::new(format!("{} · {}", settings.port, settings.summary()), settings.port.clone(), "");
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        let mut tab = Tab::new(id, profile);
+        tab.serial = Some(settings);
+        self.tabs.push(tab);
+        self.active_tab = self.tabs.len() - 1;
+        self.connect_tab(self.active_tab);
     }
 
     /// Ouvre un onglet Telnet vers `host:port`.

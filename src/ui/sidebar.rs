@@ -70,6 +70,10 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
         app.sidebar.secret_clear = false;
         app.sidebar.show_new_profile = true;
     }
+    // Liaison série (console d'équipement réseau, microcontrôleur…).
+    if ui.button(ph::with_text(ph::USB, &app.lang.serial_open_btn)).on_hover_text(&app.lang.serial_open_hint).clicked() {
+        app.serial_dialog = Some(crate::ui::serial_dialog::SerialDialog::new(&app.config.serial));
+    }
 
     ui.separator();
     ui.add_space(4.0);

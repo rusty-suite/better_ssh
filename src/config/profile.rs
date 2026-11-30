@@ -148,6 +148,8 @@ pub struct AppConfig {
     pub terminal: TerminalConfig,
     /// Paramètres par défaut du scan réseau.
     pub network: NetworkDefaults,
+    /// Derniers réglages de liaison série (proposés à l'ouverture suivante).
+    pub serial: crate::network::serial::SerialSettings,
 }
 
 /// Paramètres d'apparence de l'interface.

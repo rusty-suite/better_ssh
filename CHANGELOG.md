@@ -8,6 +8,12 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Connexion série (port COM) : liste des ports détectés (adaptateur USB, Bluetooth) avec saisie
+  libre et actualisation, vitesse (liste ou valeur libre), bits de données, parité, bits d'arrêt,
+  contrôle de flux (XON/XOFF, RTS/CTS), fin de ligne envoyée par Entrée (CR, LF, CR+LF) et écho
+  local. Les derniers réglages sont mémorisés ; « Reconnecter » rouvre le même port.
+
 ### Modifié
 - Mise à jour : animation de travail pendant le téléchargement et l'installation, fenêtre maintenue ouverte (kit rusty_kit v0.6.0).
 
