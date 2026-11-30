@@ -22,6 +22,10 @@ pub struct SidebarState {
     pub vault_key_input: String,
     /// true si pending_password a été pré-chargé automatiquement depuis le vault.
     pub vault_password_loaded: bool,
+    /// true si l'utilisateur a demandé d'effacer le secret enregistré (bouton « Effacer »).
+    pub secret_clear: bool,
+    /// Clé maître saisie dans la bannière « profil non verrouillé » (pour verrouiller).
+    pub master_set_input: String,
     /// Message d'erreur de déverrouillage vault (mauvais mot de passe, etc.).
     pub vault_error: Option<String>,
 }
@@ -36,6 +40,8 @@ impl SidebarState {
             pending_password: String::new(),
             vault_key_input: String::new(),
             vault_password_loaded: false,
+            secret_clear: false,
+            master_set_input: String::new(),
             vault_error: None,
         }
     }
@@ -61,6 +67,7 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
         app.sidebar.pending_password.clear();
         app.sidebar.vault_key_input.clear();
         app.sidebar.vault_password_loaded = false;
+        app.sidebar.secret_clear = false;
         app.sidebar.show_new_profile = true;
     }
 
@@ -196,20 +203,12 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
                     profile.username = vault.get_username(&profile.id).ok().flatten().unwrap_or_default();
                 }
             }
-            let (pw, loaded) = if profile.auth_method.uses_secret() {
-                if let Some(vault) = &app.vault {
-                    match vault.get_password(&profile.id) {
-                        Ok(Some(p)) => (p, true),
-                        _           => (String::new(), false),
-                    }
-                } else {
-                    (String::new(), false)
-                }
-            } else {
-                (String::new(), false)
-            };
+            // Secret déjà enregistré : on le signale (points) sans jamais le déchiffrer.
+            let (pw, loaded) = (String::new(), profile.auth_method.uses_secret()
+                && app.vault.as_ref().is_some_and(|v| v.has_password(&profile.id)));
             app.sidebar.pending_password      = pw;
             app.sidebar.vault_password_loaded = loaded;
+            app.sidebar.secret_clear = false;
             app.sidebar.vault_key_input.clear();
             app.sidebar.edit_profile = Some(profile);
             app.sidebar.show_new_profile = true;
@@ -226,6 +225,7 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
             // L'utilisateur devra entrer la clé vault, puis la connexion se fera.
             app.sidebar.pending_password.clear();
             app.sidebar.vault_password_loaded = false;
+            app.sidebar.secret_clear = false;
             app.sidebar.vault_key_input.clear();
             app.sidebar.edit_profile = Some(app.sidebar.profiles[i].clone());
             app.sidebar.show_new_profile = true;
@@ -258,6 +258,7 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
             {
                 app.sidebar.pending_password.clear();
                 app.sidebar.vault_password_loaded = false;
+                app.sidebar.secret_clear = false;
                 app.sidebar.vault_key_input.clear();
                 app.sidebar.edit_profile = Some(profile);
                 app.sidebar.show_new_profile = true;
@@ -278,20 +279,12 @@ pub fn render(app: &mut RustyBsshApp, ui: &mut Ui) {
                 profile.username = vault.get_username(&profile.id).ok().flatten().unwrap_or_default();
             }
         }
-        let (pw, loaded) = if profile.auth_method.uses_secret() {
-            if let Some(vault) = &app.vault {
-                match vault.get_password(&profile.id) {
-                    Ok(Some(p)) => (p, true),
-                    _           => (String::new(), false),
-                }
-            } else {
-                (String::new(), false)
-            }
-        } else {
-            (String::new(), false)
-        };
+        // Secret déjà enregistré : on le signale (points) sans jamais le déchiffrer.
+        let (pw, loaded) = (String::new(), profile.auth_method.uses_secret()
+            && app.vault.as_ref().is_some_and(|v| v.has_password(&profile.id)));
         app.sidebar.pending_password      = pw;
         app.sidebar.vault_password_loaded = loaded;
+        app.sidebar.secret_clear = false;
         app.sidebar.vault_key_input.clear();
         app.sidebar.edit_profile = Some(profile);
         app.sidebar.show_new_profile = true;
@@ -338,6 +331,7 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
     // Le traitement s'effectue après la fermeture de la fenêtre pour éviter
     // les conflits de borrow sur `profile` et `pending_password`.
     let mut pending_unlock = false;
+    let mut pending_set_master = false;
     // Passe le focus au champ suivant dans la séquence clavier du formulaire.
     let mut focus_next = false;
 
@@ -494,12 +488,21 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
                             ui.label(if is_key { &app.lang.dlg_field_passphrase } else { &app.lang.dlg_field_password });
                             ui.vertical(|ui| {
                                 if app.sidebar.vault_password_loaded {
-                                    ui.label(
-                                        ph::colored(ph::CHECK, &app.lang.dlg_pw_loaded, 12.0, egui::Color32::from_rgb(80, 200, 80)),
-                                    );
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            ph::colored(ph::CHECK, &app.lang.dlg_pw_loaded, 12.0, egui::Color32::from_rgb(80, 200, 80)),
+                                        );
+                                        // Efface le secret enregistré (effectif à la validation).
+                                        if ui.small_button(&app.lang.dlg_pw_clear).clicked() {
+                                            app.sidebar.vault_password_loaded = false;
+                                            app.sidebar.secret_clear = true;
+                                            pending_password.clear();
+                                        }
+                                    });
                                 }
                                 let pw_hint = if app.sidebar.vault_password_loaded {
-                                    app.lang.dlg_pw_hint_loaded.as_str()
+                                    // Points fixes : le secret n'est ni déchiffré ni mesuré.
+                                    crate::config::secret::SECRET_PLACEHOLDER
                                 } else if is_key {
                                     app.lang.dlg_pw_hint_passphrase.as_str()
                                 } else {
@@ -525,7 +528,27 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
                         // ══════════════════════════════════════════════════════════════
                         ui.label(&app.lang.dlg_field_vault);
                         ui.vertical(|ui| {
-                            if app.vault.is_some() {
+                            if app.vault.as_ref().is_some_and(|v| v.is_local()) {
+                                // Profil non verrouillé : information non bloquante + verrouillage optionnel.
+                                ui.label(
+                                    ph::colored(ph::WARNING, &app.lang.vault_local_notice, 12.0, rusty_ui::tokens::WARNING),
+                                );
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut app.sidebar.master_set_input)
+                                            .password(true)
+                                            .hint_text(&app.lang.dlg_vault_key_hint)
+                                            .desired_width(160.0),
+                                    );
+                                    let can = !app.sidebar.master_set_input.is_empty();
+                                    if ui.add_enabled(can, egui::Button::new(&app.lang.vault_local_set_btn)).clicked() {
+                                        pending_set_master = true;
+                                    }
+                                });
+                                if let Some(err) = &app.sidebar.vault_error.clone() {
+                                    ui.label(ph::colored(ph::WARNING, err, 12.0, rusty_ui::tokens::DANGER));
+                                }
+                            } else if app.vault.is_some() {
                                 ui.label(
                                     ph::colored(ph::LOCK_OPEN, &app.lang.dlg_vault_unlocked, 12.0, egui::Color32::from_rgb(80, 200, 80)),
                                 );
@@ -645,14 +668,11 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
                 if let Err(e) = vault.migrate_if_needed() {
                     log::warn!("Migration vault : {e}");
                 }
-                if let Ok((addr, user, pw)) = vault.get_profile(&profile.id) {
+                if let Ok((addr, user, _)) = vault.get_profile(&profile.id) {
                     if profile.host.is_empty()     { profile.host     = addr.unwrap_or_default(); }
                     if profile.username.is_empty() { profile.username = user.unwrap_or_default(); }
-                    if profile.auth_method.uses_secret() {
-                        if let Some(p) = pw {
-                            pending_password = p;
-                            app.sidebar.vault_password_loaded = true;
-                        }
+                    if profile.auth_method.uses_secret() && vault.has_password(&profile.id) {
+                        app.sidebar.vault_password_loaded = true;
                     }
                 }
                 app.vault = Some(vault);
@@ -660,6 +680,12 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
                 vault_key_input.clear();
             }
         }
+    }
+
+    // Verrouillage depuis la bannière « profil non verrouillé » : rechiffre le coffre local.
+    if pending_set_master {
+        let key = std::mem::take(&mut app.sidebar.master_set_input);
+        app.set_master_password(&key);
     }
 
     // Réécriture des clones édités dans l'état de la sidebar.
@@ -674,11 +700,17 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
             profile.normalize_target();
             // Une seule écriture disque pour les trois champs (rapide avec ChaCha20).
             if let Some(vault) = &app.vault {
-                let pw = if app.sidebar.pending_password.is_empty() {
-                    None
-                } else {
-                    Some(app.sidebar.pending_password.as_str())
+                use crate::config::secret::{secret_update, SecretUpdate};
+                let update = secret_update(&app.sidebar.pending_password, app.sidebar.secret_clear);
+                let pw = match update {
+                    SecretUpdate::Replace(p) => Some(p),
+                    _ => None,
                 };
+                if matches!(update, SecretUpdate::Clear) {
+                    if let Err(e) = vault.remove_password(&profile.id) {
+                        log::error!("Impossible d'effacer le secret : {e}");
+                    }
+                }
                 if let Err(e) = vault.store_profile(
                     &profile.id,
                     if profile.host.is_empty()     { None } else { Some(&profile.host) },
@@ -694,6 +726,7 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
             app.sidebar.pending_password.clear();
             app.sidebar.vault_key_input.clear();
             app.sidebar.vault_password_loaded = false;
+            app.sidebar.secret_clear = false;
             app.sidebar.show_new_profile = false;
         }
         DialogAction::Connect => {
@@ -701,6 +734,13 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
             profile.normalize_target();
 
             // Détermine le mot de passe à utiliser pour la session.
+            if app.sidebar.secret_clear && app.sidebar.pending_password.is_empty() {
+                if let Some(v) = &app.vault {
+                    if let Err(e) = v.remove_password(&profile.id) {
+                        log::error!("Impossible d'effacer le secret : {e}");
+                    }
+                }
+            }
             let pw = if !app.sidebar.pending_password.is_empty() {
                 Some(app.sidebar.pending_password.clone())
             } else if app.sidebar.vault_password_loaded {
@@ -738,6 +778,7 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
             app.sidebar.pending_password.clear();
             app.sidebar.vault_key_input.clear();
             app.sidebar.vault_password_loaded = false;
+            app.sidebar.secret_clear = false;
             app.sidebar.show_new_profile = false;
         }
         DialogAction::Cancel => {
@@ -745,6 +786,7 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
             app.sidebar.pending_password.clear();
             app.sidebar.vault_key_input.clear();
             app.sidebar.vault_password_loaded = false;
+            app.sidebar.secret_clear = false;
             app.sidebar.show_new_profile = false;
         }
         DialogAction::None => {}
@@ -755,8 +797,14 @@ fn render_profile_dialog(app: &mut RustyBsshApp, ctx: &egui::Context) {
 /// est fausse (message affiché, rien n'est écrit) : sans cette vérification, une clé erronée
 /// créait un coffre illisible et la connexion partait avec des champs vides ou corrompus.
 fn ensure_vault(app: &mut RustyBsshApp) -> bool {
-    if app.vault.is_some() || app.sidebar.vault_key_input.is_empty() {
+    if app.vault.is_some() {
         return true;
+    }
+    // Coffre verrouillé non déverrouillé : enregistrer sans clé perdrait hôte et secret
+    // sans prévenir, on demande donc la clé au lieu de continuer.
+    if app.sidebar.vault_key_input.is_empty() {
+        app.sidebar.vault_error = Some(app.lang.dlg_vault_required.clone());
+        return false;
     }
     let vault = Vault::new(app.sidebar.vault_key_input.clone());
     if matches!(vault.master_key_ok(), Ok(MasterKeyCheck::Wrong)) {

@@ -381,10 +381,8 @@ fn render_modals(app: &mut RustyBsshApp, ctx: &Context) {
             // Tente de charger le mot de passe et le nom d'utilisateur depuis le vault.
             let (password, vault_password_loaded) =
                 if let (Some(vault), Some(id)) = (&app.vault, &existing_profile_id) {
-                    match vault.get_password(id) {
-                        Ok(Some(pw)) => (pw, true),
-                        _            => (String::new(), false),
-                    }
+                    // Présence seulement : le secret n'est jamais déchiffré pour l'affichage.
+                    (String::new(), vault.has_password(id))
                 } else {
                     (String::new(), false)
                 };
@@ -767,7 +765,7 @@ fn render_scan_connect_dialog(app: &mut RustyBsshApp, ctx: &Context) {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut dlg.password)
                                             .password(true)
-                                            .hint_text(&app.lang.dlg_pw_hint_loaded),
+                                            .hint_text(crate::config::secret::SECRET_PLACEHOLDER),
                                     );
                                 } else {
                                     ui.add(
@@ -786,7 +784,13 @@ fn render_scan_connect_dialog(app: &mut RustyBsshApp, ctx: &Context) {
                             // ══════════════════════════════════════════════════
                             ui.label(&app.lang.dlg_field_vault);
                             ui.vertical(|ui| {
-                                if app.vault.is_some() {
+                                if app.vault.as_ref().is_some_and(|v| v.is_local()) {
+                                    ui.label(
+                                        egui::RichText::new(&app.lang.vault_local_notice)
+                                            .small()
+                                            .color(tk::WARNING),
+                                    );
+                                } else if app.vault.is_some() {
                                     ui.label(
                                         egui::RichText::new(&app.lang.dlg_vault_unlocked)
                                             .small()

@@ -437,3 +437,30 @@ async fn pty_is_requested_with_the_widget_size_and_shell_output_arrives() {
     // Redimensionnement (window-change) accepté sans erreur.
     channel.window_change(100, 30, 0, 0).await.unwrap();
 }
+
+// ─── Profil non verrouillé : le mot de passe enregistré sert à se connecter ───
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unlocked_profile_keeps_the_password_and_connects_after_restart() {
+    use crate::config::Vault;
+    let dir = tempfile::tempdir().unwrap();
+    let port = start_server(password_server()).await;
+    let p = profile(port, AuthMethod::Password);
+
+    // Enregistrement sans mot de passe maître.
+    let vault = Vault::open_local_at(dir.path().join("vault.toml")).unwrap();
+    vault.store_profile(&p.id, Some(&p.host), Some(&p.username), Some(PASSWORD)).unwrap();
+
+    // « Redémarrage » : le coffre non verrouillé se rouvre seul et fournit le secret.
+    let reopened = Vault::open_local_at(dir.path().join("vault.toml")).unwrap();
+    let secret = reopened.get_password(&p.id).unwrap();
+    assert_eq!(secret.as_deref(), Some(PASSWORD));
+    let (r, _) = connect(&p, secret.as_deref(), &dir.path().join("kh"), true).await;
+    r.unwrap();
+
+    // Après verrouillage puis retour en mode non verrouillé, la connexion fonctionne encore.
+    let locked = reopened.lock_with_master("maitre").unwrap();
+    let local = locked.unlock_to_local().unwrap();
+    let (r, _) = connect(&p, local.get_password(&p.id).unwrap().as_deref(), &dir.path().join("kh"), true).await;
+    r.unwrap();
+}
