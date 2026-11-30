@@ -4,6 +4,7 @@
 pub mod file_explorer;
 pub mod icons;
 pub mod network_scan;
+pub mod serial_dialog;
 pub mod sidebar;
 pub mod keys;
 pub mod snippets;
@@ -117,6 +118,12 @@ fn render_session_bar(app: &mut RustyBsshApp, ctx: &Context) {
                     if rusty_ui::icon_button(ui, ph::CODE, &app.lang.snip_window_title).clicked() {
                         app.show_snippets = !app.show_snippets;
                     }
+                    // Vue des dossiers (SFTP) de l'onglet actif : sessions SSH seulement.
+                    let ssh_tab = app.tabs.get(app.active_tab).is_some_and(|t| t.serial.is_none());
+                    if ssh_tab && rusty_ui::icon_button(ui, ph::FOLDER_OPEN, &app.lang.topbar_files_hint).clicked() {
+                        let tab = &mut app.tabs[app.active_tab];
+                        tab.show_file_explorer = !tab.show_file_explorer;
+                    }
                     if rusty_ui::icon_button(ui, ph::MAGNIFYING_GLASS, &app.lang.topbar_scanner_hint).clicked() {
                         app.show_network_scan = !app.show_network_scan;
                     }
@@ -151,6 +158,11 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
         let idx = app.active_tab;
         if idx >= app.tabs.len() { return; }
 
+        // Fichiers glissés depuis le système au-dessus d'une session SSH : la vue des
+        // dossiers s'ouvre pour montrer où ils peuvent être déposés.
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) && app.tabs[idx].connected && app.tabs[idx].serial.is_none() {
+            app.tabs[idx].show_file_explorer = true;
+        }
         let show_explorer = app.tabs[idx].show_file_explorer;
         let show_monitor  = app.tabs[idx].show_system_monitor;
 
@@ -200,7 +212,8 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
             || app.show_preferences
             || app.show_snippets
             || app.show_network_scan
-            || app.pending_scan_connect.is_some();
+            || app.pending_scan_connect.is_some()
+            || app.serial_dialog.is_some();
         if let Some(bytes) = terminal::render(&mut app.tabs[idx].terminal, ui, modal_open, &app.lang) {
             if let Some(session) = &app.tabs[idx].session {
                 session.send_input(bytes);
@@ -295,9 +308,14 @@ fn render_status_bar(app: &mut RustyBsshApp, ctx: &Context) -> ChromeAction {
                     };
                     ui.label(caption(status).color(color));
                     ui.separator();
-                    ui.label(caption(&format!("{}@{}", tab.profile.username, tab.profile.host)).color(tk::TEXT_SECONDARY));
-                    ui.separator();
-                    ui.label(caption(&Lang::fmt_n(&app.lang.status_port, tab.profile.port as usize)).color(tk::TEXT_SECONDARY));
+                    if let Some(serial) = &tab.serial {
+                        // Liaison série : port et format de trame (« COM3 · 9600 8N1 »).
+                        ui.label(caption(&format!("{} · {}", serial.port, serial.summary())).color(tk::TEXT_SECONDARY));
+                    } else {
+                        ui.label(caption(&format!("{}@{}", tab.profile.username, tab.profile.host)).color(tk::TEXT_SECONDARY));
+                        ui.separator();
+                        ui.label(caption(&Lang::fmt_n(&app.lang.status_port, tab.profile.port as usize)).color(tk::TEXT_SECONDARY));
+                    }
                     ui.separator();
                     ui.label(caption(&tab.profile.display_name()).color(tk::TEXT_PRIMARY));
                     // Session terminée (erreur ou fermeture) : relance sans repasser par le formulaire.
@@ -330,6 +348,10 @@ fn render_modals(app: &mut RustyBsshApp, ctx: &Context) {
 
     if app.telnet_dialog.is_some() {
         render_telnet_dialog(app, ctx);
+    }
+
+    if app.serial_dialog.is_some() {
+        serial_dialog::render(app, ctx);
     }
 
     if app.show_preferences {
@@ -1002,6 +1024,18 @@ fn handle_sftp_request(app: &mut RustyBsshApp, tab_idx: usize, req: SftpRequest)
                     } else {
                         session.send_sftp(SftpCommand::Delete(path));
                     }
+                }
+            }
+        }
+        SftpRequest::Upload(files) => {
+            for (local, remote) in files {
+                match std::fs::read(&local) {
+                    Ok(content) => {
+                        if let Some(session) = &app.tabs[tab_idx].session {
+                            session.upload_file(content, remote);
+                        }
+                    }
+                    Err(e) => app.tabs[tab_idx].file_explorer.add_toast(format!("{} : {e}", local.display())),
                 }
             }
         }

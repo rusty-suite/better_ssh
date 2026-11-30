@@ -82,7 +82,7 @@ pub enum SessionEvent {
 // valeurs typées que l'UI traduit à l'affichage (un changement de langue
 // s'applique donc aussi aux messages suivants).
 
-/// Raison de fin d'une session SSH ou Telnet.
+/// Raison de fin d'une session SSH, Telnet ou série.
 #[derive(Debug, Clone)]
 pub enum EndReason {
     /// Fermeture demandée depuis l'UI.
@@ -135,6 +135,8 @@ pub enum ConnectStep {
     OpenChannel,
     Pty,
     Shell,
+    /// Port série introuvable, déjà utilisé par un autre programme ou réglage refusé.
+    SerialOpen,
 }
 
 /// Texte anglais : utilisé uniquement dans les journaux.
@@ -158,6 +160,7 @@ impl std::fmt::Display for ConnectStep {
             Self::OpenChannel => write!(f, "could not open the session channel"),
             Self::Pty => write!(f, "pseudo-terminal request refused"),
             Self::Shell => write!(f, "shell request refused"),
+            Self::SerialOpen => write!(f, "could not open the serial port"),
         }
     }
 }
@@ -189,6 +192,7 @@ impl ConnectStep {
             Self::OpenChannel => lang.err_open_channel.clone(),
             Self::Pty => lang.err_pty.clone(),
             Self::Shell => lang.err_shell.clone(),
+            Self::SerialOpen => lang.err_serial_open.clone(),
         }
     }
 }

@@ -8,6 +8,25 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.9.0] - 2026-11-30
+
+### Modifié
+- Recherche des mises à jour à chaque démarrage (et non plus une fois par jour) : une nouvelle version est proposée dès le lancement suivant (kit rusty_kit v0.7.0).
+
+### Ajouté
+- Connexion série (port COM) : liste des ports détectés (adaptateur USB, Bluetooth) avec saisie
+  libre et actualisation, vitesse (liste ou valeur libre), bits de données, parité, bits d'arrêt,
+  contrôle de flux (XON/XOFF, RTS/CTS), fin de ligne envoyée par Entrée (CR, LF, CR+LF) et écho
+  local. Les derniers réglages sont mémorisés ; « Reconnecter » rouvre le même port.
+- Vue des dossiers (SFTP) : glisser-déposer. Fichiers glissés depuis l'explorateur du
+  système : zone de dépôt allumée et dossier de destination indiqué, envoi au relâchement
+  (la vue s'ouvre d'elle-même pendant le survol d'une session SSH). Éléments de la liste
+  glissés sur un dossier : déplacés, avec un aperçu sous le pointeur et le dossier encadré.
+- Bouton « Vue des dossiers (F2) » dans la barre des sessions.
+
+### Modifié
+- Mise à jour : animation de travail pendant le téléchargement et l'installation, fenêtre maintenue ouverte (kit rusty_kit v0.6.0).
+
 ## [0.8.0] - 2026-11-30
 
 ### Corrigé

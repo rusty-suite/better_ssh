@@ -1,6 +1,6 @@
 [package]
 name = "rusty_bssh"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 authors = ["rusty-suite"]
 description = "A modern, secure SSH client with multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
@@ -21,8 +21,8 @@ eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 egui_plot = "0.31"
 # Charte Rusty Suite : thème, composants, logo, langues, mise à jour (version épinglée)
-rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.1" }
-rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.5.1" }
+rusty_ui = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.7.0" }
+rusty_core = { git = "https://github.com/rusty-suite/rusty_kit", tag = "v0.7.0" }
 tokio = { version = "1", features = ["full"] }
 russh = "0.45"
 russh-sftp = "2"
@@ -53,6 +53,9 @@ image = { version = "0.25", features = ["png"] }
 sys-locale = "0.3"
 ureq = { version = "2", features = ["tls"] }
 vt100 = "0.16"
+# Liaison série (ports COM). Sans libudev : sous Linux, les ports sont lus dans /sys,
+# le binaire ne dépend d'aucune bibliothèque système supplémentaire.
+serialport = { version = "4", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
@@ -77,6 +80,7 @@ tempfile = "3"
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
+# LTO « thin » : la LTO complète en une seule unité dépassait 1 h 30 de compilation
+# (blocage à l'édition des liens) pour un gain négligeable sur un client SSH.
+lto = "thin"
 strip = true
