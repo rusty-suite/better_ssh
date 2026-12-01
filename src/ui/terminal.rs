@@ -5,7 +5,7 @@
 /// (grille, curseur, écran alternatif pour vim/nano/htop/less, régions de défilement,
 /// historique de défilement, couleurs 256 / vraies couleurs, caractères larges).
 /// L'ancien historique de commandes reste disponible comme aide non intrusive
-/// (Ctrl+R) qui insère du texte dans le terminal.
+/// (Ctrl+Maj+R ; Ctrl+R reste la recherche du shell) qui insère du texte dans le terminal.
 use crate::i18n::Lang;
 use crate::ui::keys;
 use egui::{Align2, Color32, FontId, Key, Pos2, Rect, Sense, Ui, Vec2};
@@ -277,7 +277,10 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
     // Zone occupée par le terminal et sa grille.
     let font = FontId::monospace(state.font_size);
     let (cell_w, cell_h) = ui.fonts(|f| (f.glyph_width(&font, 'M'), f.row_height(&font)));
-    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    // Seule la partie visible compte : si un panneau voisin déborde, la zone disponible
+    // peut dépasser le bas de la fenêtre et les dernières lignes seraient coupées.
+    let visible = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    let (rect, resp) = ui.allocate_exact_size(visible.size().max(Vec2::splat(1.0)), Sense::click_and_drag());
     let origin = rect.min + Vec2::splat(PADDING);
     if cell_w > 0.0 && cell_h > 0.0 {
         let cols = ((rect.width() - 2.0 * PADDING) / cell_w).floor().max(2.0) as u32;
@@ -377,7 +380,8 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                         // Confort Windows : Ctrl+C copie quand du texte est sélectionné,
                         // sinon il interrompt le processus (^C).
                         do_copy = true;
-                    } else if ctrl_only && key == Key::R {
+                    } else if ctrl_shift && key == Key::R {
+                        // Historique local : Ctrl+Maj+R, Ctrl+R reste la recherche du shell.
                         state.show_history = true;
                         state.history_focus_pending = true;
                         state.history_filter.clear();
@@ -386,7 +390,34 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                         to_send.extend(b);
                     }
                 }
-                // Copier/Couper/Coller système : traités via les touches ci-dessus (évite les doublons).
+                // egui transforme Ctrl+C / Ctrl+X / Ctrl+V (et Ctrl+Inser, Maj+Suppr, Maj+Inser)
+                // en Copier / Couper / Coller sans envoyer la touche : on les rend à la console.
+                egui::Event::Copy => {
+                    let m = ui.input(|i| i.modifiers);
+                    if state.selection.is_some() || m.shift {
+                        do_copy = true;
+                    } else if m.ctrl {
+                        to_send.push(0x03); // ^C : interrompre
+                    }
+                }
+                egui::Event::Cut => {
+                    let m = ui.input(|i| i.modifiers);
+                    if m.ctrl && !m.shift {
+                        to_send.push(0x18); // ^X (nano : quitter)
+                    } else if let Some(b) = keys::key_bytes(Key::Delete, m, app_cursor) {
+                        to_send.extend(b); // Maj+Suppr
+                    }
+                }
+                egui::Event::Paste(text) => {
+                    let m = ui.input(|i| i.modifiers);
+                    if m.ctrl && !m.shift {
+                        to_send.push(0x16); // ^V : commande de la console (nano : page suivante)
+                    } else {
+                        // Ctrl+Maj+V, Maj+Inser : collage du presse-papiers.
+                        let bracketed = state.parser.screen().bracketed_paste();
+                        to_send.extend(keys::paste_bytes(&text, bracketed));
+                    }
+                }
                 _ => {}
             }
         }
@@ -518,7 +549,7 @@ fn paste_clipboard(state: &mut TerminalState, out: &mut Vec<u8>) {
     }
 }
 
-/// Aide « historique » (Ctrl+R) : liste filtrable dont le choix est inséré dans le terminal
+/// Aide « historique » (Ctrl+Maj+R) : liste filtrable dont le choix est inséré dans le terminal
 /// (sans Entrée : l'utilisateur relit et valide).
 fn history_helper(state: &mut TerminalState, ui: &mut Ui, rect: Rect, lang: &Lang, to_send: &mut Vec<u8>) {
     if !state.show_history {

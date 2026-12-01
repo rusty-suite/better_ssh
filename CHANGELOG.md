@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Terminal : Ctrl+X, Ctrl+C et Ctrl+V arrivent de nouveau à la console (nano, vim, interruption) ; egui les transformait en Couper / Copier / Coller.
+- Terminal : Ctrl+W, Ctrl+R et F2 à F5 sont laissés à la console quand une session est ouverte (recherche de nano, effacement de mot et recherche de bash, htop, mc).
+- Terminal : les dernières lignes (barre d'état et aide de nano) ne sont plus coupées quand la vue des dossiers est ouverte.
+- Vue des dossiers : barre d'outils sur deux lignes (le filtre ne chevauche plus les boutons) ; favoris et légende défilent si la fenêtre est basse.
+
+### Modifié
+- Raccourcis du programme en Ctrl+Maj quand une session est ouverte : Ctrl+Maj+T (nouvelle connexion), Ctrl+Maj+W (fermer), Ctrl+Maj+E (dossiers), Ctrl+Maj+M (moniteur), Ctrl+Maj+S (snippets), Ctrl+Maj+N (scan réseau), Ctrl+Maj+R (historique local). Les touches courtes restent valables sur la page d'accueil.
+
 ## [0.9.0] - 2026-11-30
 
 ### Modifié

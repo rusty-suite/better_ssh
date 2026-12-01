@@ -328,7 +328,13 @@ pub fn render(
         ui.allocate_ui_with_layout(
             Vec2::new(sidebar_w, total_h),
             egui::Layout::top_down(egui::Align::LEFT),
-            |ui| render_sidebar(state, ui, lang, &mut req),
+            // Favoris + légende : défilent si la fenêtre est basse, au lieu de déborder
+            // (un débordement agrandissait toute la zone centrale, terminal compris).
+            |ui| {
+                ScrollArea::vertical().id_salt("fe_sidebar").auto_shrink([false, false]).show(ui, |ui| {
+                    render_sidebar(state, ui, lang, &mut req)
+                });
+            },
         );
 
         ui.separator();
@@ -518,40 +524,6 @@ fn render_toolbar(
             if let Some(r) = state.navigate_up() { *req = Some(r); }
         }
 
-        ui.separator();
-
-        // Fil d'Ariane
-        if state.breadcrumb_edit {
-            let resp = ui.add_sized(
-                [180.0, 20.0],
-                egui::TextEdit::singleline(&mut state.breadcrumb_input).hint_text(&lang.fe_path_hint),
-            );
-            if resp.lost_focus() || ui.input(|i| i.key_pressed(Key::Enter)) {
-                let p = state.breadcrumb_input.clone();
-                *req = Some(state.navigate_to(p));
-                state.breadcrumb_edit = false;
-            }
-            if ui.input(|i| i.key_pressed(Key::Escape)) {
-                state.breadcrumb_edit = false;
-            }
-        } else {
-            let parts: Vec<String> = state.current_path.split('/')
-                .filter(|s| !s.is_empty()).map(str::to_string).collect();
-            let mut go: Option<String> = None;
-            if ui.small_button("/").clicked() { go = Some("/".into()); }
-            for (i, part) in parts.iter().enumerate() {
-                ui.label("›");
-                if ui.small_button(part.as_str()).clicked() {
-                    go = Some("/".to_string() + &parts[..=i].join("/"));
-                }
-            }
-            if ui.small_button(ph::rich(ph::PENCIL, 14.0)).on_hover_text(&lang.fe_edit_path_hint).clicked() {
-                state.breadcrumb_input = state.current_path.clone();
-                state.breadcrumb_edit = true;
-            }
-            if let Some(p) = go { *req = Some(state.navigate_to(p)); }
-        }
-
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (vl, vl_tip) = if state.view_mode == ViewMode::Grid {
                 (ph::LIST,      lang.fe_view_list.as_str())
@@ -583,11 +555,55 @@ fn render_toolbar(
                 state.rename_request_focus = true;
                 *req = Some(SftpRequest::CreateFile(path));
             }
+        });
+    });
+
+    // Ligne 2 : chemin (défile s'il est long) et filtre. Sur deux lignes, rien ne se
+    // chevauche même quand le panneau est étroit.
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut state.search_query)
                     .desired_width(110.0)
                     .hint_text(&lang.fe_search_hint),
             );
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ScrollArea::horizontal().id_salt("fe_crumbs").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        // Fil d'Ariane
+                        if state.breadcrumb_edit {
+                            let resp = ui.add_sized(
+                                [180.0, 20.0],
+                                egui::TextEdit::singleline(&mut state.breadcrumb_input).hint_text(&lang.fe_path_hint),
+                            );
+                            if resp.lost_focus() || ui.input(|i| i.key_pressed(Key::Enter)) {
+                                let p = state.breadcrumb_input.clone();
+                                *req = Some(state.navigate_to(p));
+                                state.breadcrumb_edit = false;
+                            }
+                            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                state.breadcrumb_edit = false;
+                            }
+                        } else {
+                            let parts: Vec<String> = state.current_path.split('/')
+                                .filter(|s| !s.is_empty()).map(str::to_string).collect();
+                            let mut go: Option<String> = None;
+                            if ui.small_button("/").clicked() { go = Some("/".into()); }
+                            for (i, part) in parts.iter().enumerate() {
+                                ui.label("›");
+                                if ui.small_button(part.as_str()).clicked() {
+                                    go = Some("/".to_string() + &parts[..=i].join("/"));
+                                }
+                            }
+                            if ui.small_button(ph::rich(ph::PENCIL, 14.0)).on_hover_text(&lang.fe_edit_path_hint).clicked() {
+                                state.breadcrumb_input = state.current_path.clone();
+                                state.breadcrumb_edit = true;
+                            }
+                            if let Some(p) = go { *req = Some(state.navigate_to(p)); }
+                        }
+                    });
+                });
+            });
         });
     });
 }
