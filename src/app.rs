@@ -556,15 +556,26 @@ impl RustyBsshApp {
 // ─── Raccourcis clavier ───────────────────────────────────────────────────────
 
 /// Traite les raccourcis clavier globaux (indépendants du widget en focus).
+///
+/// Une session ouverte, le terminal reçoit toutes les touches simples, Ctrl+lettre et
+/// F1-F12 (nano, vim, htop, mc, bash en ont besoin) : les raccourcis du programme passent
+/// alors par Ctrl+Maj, comme dans les terminaux Windows. Sans session (page d'accueil),
+/// les touches courtes restent valables.
 fn handle_keyboard_shortcuts(app: &mut RustyBsshApp, ctx: &Context) {
     use egui::{Key, Modifiers};
+    let cs = Modifiers::CTRL | Modifiers::SHIFT;
+    let free = app.tabs.is_empty();
     ctx.input_mut(|i| {
-        // Ctrl+T → nouveau profil / nouvelle connexion
-        if i.consume_key(Modifiers::CTRL, Key::T) {
+        // Les combinaisons Ctrl+Maj d'abord : `consume_key(CTRL, …)` accepte aussi Maj.
+        let short = |i: &mut egui::InputState, long: Key, short: Option<(Modifiers, Key)>| {
+            i.consume_key(cs, long) || (free && short.is_some_and(|(m, k)| i.consume_key(m, k)))
+        };
+        // Ctrl+Maj+T (Ctrl+T sans session) → nouvelle connexion
+        if short(i, Key::T, Some((Modifiers::CTRL, Key::T))) {
             app.sidebar.show_new_profile = true;
         }
-        // Ctrl+W → fermer l'onglet actif
-        if i.consume_key(Modifiers::CTRL, Key::W) {
+        // Ctrl+Maj+W → fermer l'onglet actif
+        if short(i, Key::W, None) {
             let idx = app.active_tab;
             app.close_tab(idx);
         }
@@ -580,8 +591,8 @@ fn handle_keyboard_shortcuts(app: &mut RustyBsshApp, ctx: &Context) {
                 app.active_tab = app.active_tab.saturating_sub(1);
             }
         }
-        // F2 → toggle explorateur SFTP
-        if i.consume_key(Modifiers::NONE, Key::F2) {
+        // Ctrl+Maj+E (F2 sans session) → vue des dossiers
+        if short(i, Key::E, Some((Modifiers::NONE, Key::F2))) {
             let idx = app.active_tab;
             if idx < app.tabs.len() {
                 let was_shown = app.tabs[idx].show_file_explorer;
@@ -601,18 +612,18 @@ fn handle_keyboard_shortcuts(app: &mut RustyBsshApp, ctx: &Context) {
                 }
             }
         }
-        // F3 → toggle moniteur système
-        if i.consume_key(Modifiers::NONE, Key::F3) {
+        // Ctrl+Maj+M (F3 sans session) → moniteur système
+        if short(i, Key::M, Some((Modifiers::NONE, Key::F3))) {
             if let Some(tab) = app.tabs.get_mut(app.active_tab) {
                 tab.show_system_monitor = !tab.show_system_monitor;
             }
         }
-        // F4 → toggle snippets
-        if i.consume_key(Modifiers::NONE, Key::F4) {
+        // Ctrl+Maj+S (F4 sans session) → snippets
+        if short(i, Key::S, Some((Modifiers::NONE, Key::F4))) {
             app.show_snippets = !app.show_snippets;
         }
-        // F5 → toggle scan réseau
-        if i.consume_key(Modifiers::NONE, Key::F5) {
+        // Ctrl+Maj+N (F5 sans session) → scan réseau
+        if short(i, Key::N, Some((Modifiers::NONE, Key::F5))) {
             app.show_network_scan = !app.show_network_scan;
         }
         // Ctrl+, → préférences

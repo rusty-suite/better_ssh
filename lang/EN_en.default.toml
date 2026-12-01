@@ -11,17 +11,17 @@ app_ssh_signal       = "[Signal: {sig}]"
 
 # ── Top bar ──────────────────────────────────────────────────────────────────
 topbar_prefs             = "Preferences"
-topbar_scanner_hint      = "SSH network scan (F5)"
+topbar_scanner_hint      = "SSH network scan (Ctrl+Shift+N)"
 fe_dnd_drop_here            = "Drop to send to “{name}”"
 fe_dnd_move                 = "Move {n} item(s) to “{name}”"
 fe_dnd_items                = "{n} item(s): drop on a folder"
 fe_dnd_uploading            = "Sending {n} file(s) to “{name}”…"
 fe_dnd_dirs_skipped         = "Folders skipped: only files can be sent"
-topbar_files_hint           = "Folder view (F2)"
+topbar_files_hint           = "Folder view (Ctrl+Shift+E)"
 
 # ── Tab bar ──────────────────────────────────────────────────────────────────
-tab_close_hint = "Close session (Ctrl+W)"
-tab_new_hint   = "New connection (Ctrl+T)"
+tab_close_hint = "Close session (Ctrl+Shift+W)"
+tab_new_hint   = "New connection (Ctrl+Shift+T)"
 
 # ── Sidebar ──────────────────────────────────────────────────────────────────
 sidebar_title             = "SSH Profiles"

@@ -7,7 +7,7 @@ A modern, secure SSH client built in Rust. Multi-tab sessions, an integrated SFT
 ## Features
 
 - **Multi-tab terminal**: open as many SSH sessions as you need, switch with Ctrl+Tab
-- **SFTP explorer**: side-by-side file browser with drag-and-drop, rename, delete, download, permissions coloring (F2)
+- **SFTP explorer**: side-by-side file browser with drag-and-drop, rename, delete, download, permissions coloring (Ctrl+Shift+E)
 - **Encrypted vault**: host, username and password are never stored in plaintext; encrypted with ChaCha20-Poly1305 behind a master key (Argon2id)
 - **Network scanner**: scan a CIDR range for open SSH ports and connect in one click
 - **System monitor**: live CPU, RAM and disk graphs pulled from the remote host (F3)
@@ -34,16 +34,20 @@ The application opens in GUI mode. No arguments required.
 
 ### Keyboard shortcuts
 
+While a session is open, the terminal receives every plain key, `Ctrl+letter` and `F1`-`F12`
+(nano, vim, htop, mc, bash shortcuts all work). Program shortcuts use `Ctrl+Shift`:
+
 | Shortcut | Action |
 |---|---|
-| `Ctrl+T` | New connection |
-| `Ctrl+W` | Close current tab |
-| `Ctrl+Tab` | Next tab |
-| `Ctrl+Shift+Tab` | Previous tab |
-| `F2` | Toggle SFTP file explorer |
-| `F3` | Toggle system monitor |
-| `F4` | Toggle snippet manager |
-| `F5` | Toggle network scanner |
+| `Ctrl+Shift+T` (`Ctrl+T` without session) | New connection |
+| `Ctrl+Shift+W` | Close current tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+Shift+E` (`F2` without session) | Toggle SFTP file explorer |
+| `Ctrl+Shift+M` (`F3` without session) | Toggle system monitor |
+| `Ctrl+Shift+S` (`F4` without session) | Toggle snippet manager |
+| `Ctrl+Shift+N` (`F5` without session) | Toggle network scanner |
+| `Ctrl+Shift+R` | Local command history |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste (`Ctrl+C` copies when text is selected) |
 | `Ctrl+,` | Preferences |
 
 ### SFTP explorer shortcuts (when explorer is focused)
