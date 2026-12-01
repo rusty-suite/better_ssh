@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.9.1] - 2026-12-01
+
 ### Corrigé
 - Terminal : Ctrl+X, Ctrl+C et Ctrl+V arrivent de nouveau à la console (nano, vim, interruption) ; egui les transformait en Couper / Copier / Coller.
 - Terminal : Ctrl+W, Ctrl+R et F2 à F5 sont laissés à la console quand une session est ouverte (recherche de nano, effacement de mot et recherche de bash, htop, mc).
