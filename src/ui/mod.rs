@@ -454,14 +454,16 @@ fn render_welcome(app: &RustyBsshApp, ui: &mut egui::Ui) {
                         .show(ui, |ui| {
                             shortcut(ui, &app.lang.welcome_new_hint,  &app.lang.welcome_new);
                             shortcut(ui, &app.lang.welcome_scan_hint, &app.lang.welcome_scan);
-                            shortcut(ui, "Ctrl+W",       &app.lang.shortcut_close_tab);
-                            shortcut(ui, "Ctrl+Tab",     &app.lang.shortcut_next_tab);
-                            shortcut(ui, "F2",           &app.lang.shortcut_sftp);
-                            shortcut(ui, "F3",           &app.lang.shortcut_monitor);
-                            shortcut(ui, "F4",           &app.lang.shortcut_snippets);
-                            shortcut(ui, "Ctrl+,",       &app.lang.topbar_prefs);
-                            shortcut(ui, "Ctrl+Scroll",  &app.lang.shortcut_zoom);
-                            shortcut(ui, "Ctrl+R",       &app.lang.shortcut_history);
+                            // Session ouverte : le terminal garde les touches simples et Ctrl+lettre,
+                            // les raccourcis du programme passent par Ctrl+Shift (voir app.rs).
+                            shortcut(ui, "Ctrl+Shift+W",      &app.lang.shortcut_close_tab);
+                            shortcut(ui, "Ctrl+Tab",          &app.lang.shortcut_next_tab);
+                            shortcut(ui, "Ctrl+Shift+E · F2", &app.lang.shortcut_sftp);
+                            shortcut(ui, "Ctrl+Shift+M · F3", &app.lang.shortcut_monitor);
+                            shortcut(ui, "Ctrl+Shift+S · F4", &app.lang.shortcut_snippets);
+                            shortcut(ui, "Ctrl+,",            &app.lang.topbar_prefs);
+                            shortcut(ui, "Ctrl+Scroll",       &app.lang.shortcut_zoom);
+                            shortcut(ui, "Ctrl+Shift+R",      &app.lang.shortcut_history);
                         });
                 });
         });
