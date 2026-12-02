@@ -293,6 +293,12 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
         let other_focused = ui.memory(|m| m.focused().is_some_and(|id| id != resp.id));
         if resp.clicked() || resp.drag_started() || !other_focused {
             resp.request_focus();
+        } else {
+            // Un autre champ a le focus (nom de dossier, renommage, mot de passe…). S'il
+            // disparaît, egui ne le libère qu'à l'image suivante : sans redessin, cette image
+            // n'arriverait qu'à la prochaine touche, que le terminal perdrait. Un redessin
+            // léger rend le clavier au terminal dès que le champ n'est plus affiché.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
     let focused = resp.has_focus() && !modal_open && !state.show_history;

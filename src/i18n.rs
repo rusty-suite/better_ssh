@@ -366,6 +366,8 @@ pub struct Lang {
     pub sftp_op_move: String,
     pub sftp_op_download: String,
     pub sftp_op_upload: String,
+    pub sftp_op_upload_tree: String,
+    pub sftp_op_download_tree: String,
     pub sftp_access_denied: String,
     pub sftp_read_error: String,
 

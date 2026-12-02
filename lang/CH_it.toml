@@ -336,6 +336,8 @@ sftp_op_create              = "crea file"
 sftp_op_move                = "sposta {n} elemento/i"
 sftp_op_download            = "scarica"
 sftp_op_upload              = "carica {path}"
+sftp_op_upload_tree         = "carica {n} file con le loro cartelle"
+sftp_op_download_tree       = "scarica la cartella ({n} file)"
 sftp_access_denied          = "Accesso negato - permessi insufficienti per leggere questa cartella."
 sftp_read_error             = "Impossibile leggere la cartella: {msg}"
 

@@ -86,6 +86,64 @@ impl SftpClient {
         Ok(size)
     }
 
+    /// Envoie une arborescence (voir `tree::plan_upload`) : dossiers créés d'abord (un
+    /// dossier déjà présent n'est pas une erreur), puis les fichiers. Renvoie le nombre de
+    /// fichiers envoyés et les erreurs, sans s'arrêter à la première.
+    pub async fn upload_tree(&self, plan: &super::tree::UploadPlan) -> (usize, Vec<String>) {
+        let mut errors = Vec::new();
+        for dir in &plan.dirs {
+            if let Err(e) = self.session.create_dir(dir).await {
+                if !self.session.try_exists(dir).await.unwrap_or(false) {
+                    errors.push(format!("{dir} : {e}"));
+                }
+            }
+        }
+        let mut sent = 0;
+        for (local, remote) in &plan.files {
+            match self.upload_file(local, remote).await {
+                Ok(_) => sent += 1,
+                Err(e) => errors.push(format!("{remote} : {e}")),
+            }
+        }
+        (sent, errors)
+    }
+
+    /// Télécharge un dossier distant et tout son contenu dans `local` (créé au besoin).
+    /// Les noms reçus ne peuvent pas sortir du dossier local ; profondeur bornée.
+    pub async fn download_tree(&self, remote: &str, local: &std::path::Path) -> (usize, Vec<String>) {
+        let mut errors = Vec::new();
+        let mut received = 0;
+        // Parcours en largeur sans récursion asynchrone : (dossier distant, dossier local, profondeur).
+        let mut queue = vec![(remote.to_string(), local.to_path_buf(), 0usize)];
+        while let Some((rdir, ldir, depth)) = queue.pop() {
+            if let Err(e) = tokio::fs::create_dir_all(&ldir).await {
+                errors.push(format!("{} : {e}", ldir.display()));
+                continue;
+            }
+            let entries = match self.list_dir(&rdir).await {
+                Ok(e) => e,
+                Err(e) => {
+                    errors.push(format!("{rdir} : {e}"));
+                    continue;
+                }
+            };
+            for entry in entries {
+                let Some(target) = super::tree::local_child(&ldir, &entry.name) else { continue };
+                if entry.is_dir {
+                    if depth < super::tree::MAX_DEPTH {
+                        queue.push((entry.path.clone(), target, depth + 1));
+                    }
+                } else {
+                    match self.download_file(&entry.path, &target).await {
+                        Ok(_) => received += 1,
+                        Err(e) => errors.push(format!("{} : {e}", entry.path)),
+                    }
+                }
+            }
+        }
+        (received, errors)
+    }
+
     /// Crée un répertoire distant (équivalent de `mkdir`).
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         self.session.create_dir(path).await?;
