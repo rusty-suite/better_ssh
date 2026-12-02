@@ -1041,6 +1041,22 @@ fn handle_sftp_request(app: &mut RustyBsshApp, tab_idx: usize, req: SftpRequest)
                 }
             }
         }
+        SftpRequest::UploadTree(plan) => {
+            if let Some(session) = &app.tabs[tab_idx].session {
+                session.send_sftp(SftpCommand::UploadTree(plan));
+            }
+        }
+        SftpRequest::DownloadDir { remote } => {
+            // Dossier local de destination ; le dossier distant y est recréé sous son nom.
+            if let Some(dest) = rfd::FileDialog::new().set_title(&app.lang.fe_ctx_download).pick_folder() {
+                let name = remote.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+                if let Some(local) = crate::ssh::tree::local_child(&dest, &name) {
+                    if let Some(session) = &app.tabs[tab_idx].session {
+                        session.send_sftp(SftpCommand::DownloadTree { remote, local });
+                    }
+                }
+            }
+        }
         SftpRequest::MovePaths { paths, dest } => {
             if let Some(session) = &app.tabs[tab_idx].session {
                 session.send_sftp(SftpCommand::MovePaths { paths, dest });

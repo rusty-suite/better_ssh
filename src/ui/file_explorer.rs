@@ -39,6 +39,10 @@ pub enum SftpRequest {
     Download { remote: String },
     /// Fichiers locaux déposés depuis l'explorateur du système : (local, chemin distant).
     Upload(Vec<(std::path::PathBuf, String)>),
+    /// Dossiers (et fichiers) déposés : arborescence recréée sur le serveur.
+    UploadTree(crate::ssh::tree::UploadPlan),
+    /// Téléchargement d'un dossier distant complet.
+    DownloadDir { remote: String },
 }
 
 // ─── État ─────────────────────────────────────────────────────────────────────
@@ -441,11 +445,16 @@ fn handle_dnd(state: &mut FileExplorerState, ui: &mut Ui, area: Rect, lang: &cra
         ctx.request_repaint();
     }
     if !dropped.is_empty() {
-        // Dossiers ignorés : l'envoi SFTP de Rusty BSSH porte sur des fichiers.
-        let (files, dirs): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|p| p.is_file());
-        if !dirs.is_empty() {
-            state.add_toast(lang.fe_dnd_dirs_skipped.clone());
+        // Dossiers déposés : toute l'arborescence est recréée sur le serveur (avec les
+        // fichiers déposés en même temps).
+        if dropped.iter().any(|p| p.is_dir()) {
+            let plan = crate::ssh::tree::plan_upload(&dropped, &target);
+            state.add_toast(Lang::fmt(&lang.fe_dnd_uploading, &[("n", &plan.files.len().to_string()), ("name", &folder_label(&target))]));
+            *req = Some(SftpRequest::UploadTree(plan));
+            state.dnd_hover_target = None;
+            return;
         }
+        let files: Vec<_> = dropped.into_iter().filter(|p| p.is_file()).collect();
         if !files.is_empty() {
             let base = target.trim_end_matches('/').to_string();
             let list: Vec<(std::path::PathBuf, String)> = files
@@ -572,17 +581,20 @@ fn render_toolbar(
                     ui.horizontal(|ui| {
                         // Fil d'Ariane
                         if state.breadcrumb_edit {
+                            let crumb_id = egui::Id::new("fe_breadcrumb_edit");
                             let resp = ui.add_sized(
                                 [180.0, 20.0],
-                                egui::TextEdit::singleline(&mut state.breadcrumb_input).hint_text(&lang.fe_path_hint),
+                                egui::TextEdit::singleline(&mut state.breadcrumb_input).id(crumb_id).hint_text(&lang.fe_path_hint),
                             );
                             if resp.lost_focus() || ui.input(|i| i.key_pressed(Key::Enter)) {
                                 let p = state.breadcrumb_input.clone();
                                 *req = Some(state.navigate_to(p));
                                 state.breadcrumb_edit = false;
+                                release_focus(ui, crumb_id);
                             }
                             if ui.input(|i| i.key_pressed(Key::Escape)) {
                                 state.breadcrumb_edit = false;
+                                release_focus(ui, crumb_id);
                             }
                         } else {
                             let parts: Vec<String> = state.current_path.split('/')
@@ -875,6 +887,15 @@ fn truncate_name(name: &str, max_chars: usize) -> String {
 
 // ─── Renommage inline ─────────────────────────────────────────────────────────
 
+/// Un champ qui va disparaître (nom d'un nouveau dossier, renommage, chemin) rend le focus
+/// tout de suite et demande un redessin. Sans cela, egui le croit encore actif jusqu'à
+/// l'image suivante ; si rien ne redessine la fenêtre, cette image n'arrive qu'à la touche
+/// suivante, que le terminal ignore alors (« le premier caractère n'apparaît pas »).
+pub fn release_focus(ui: &egui::Ui, id: egui::Id) {
+    ui.memory_mut(|m| m.surrender_focus(id));
+    ui.ctx().request_repaint();
+}
+
 fn render_rename(state: &mut FileExplorerState, ui: &mut Ui, path: &str) -> Option<String> {
     let id = egui::Id::new(("rename", path));
     let resp = ui.add(
@@ -885,6 +906,10 @@ fn render_rename(state: &mut FileExplorerState, ui: &mut Ui, path: &str) -> Opti
     let validated = resp.lost_focus() && ui.input(|i| !i.key_pressed(Key::Escape))
         || ui.input(|i| i.key_pressed(Key::Enter));
     let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+    // Le champ va disparaître : il rend le focus tout de suite (voir `release_focus`).
+    if cancelled || validated {
+        release_focus(ui, id);
+    }
     if cancelled { state.rename_path = None; return None; }
     if validated {
         let name = state.rename_buf.trim().to_string();
@@ -908,6 +933,10 @@ fn ctx_menu(
         if is_dir {
             if ui.button(&lang.fe_ctx_open).clicked() {
                 *req = Some(state.navigate_to(p.to_string())); ui.close_menu();
+            }
+            // Dossier : téléchargé avec tout son contenu.
+            if ui.button(&lang.fe_ctx_download).clicked() {
+                *req = Some(SftpRequest::DownloadDir { remote: p.to_string() }); ui.close_menu();
             }
         } else if ui.button(&lang.fe_ctx_download).clicked() {
             *req = Some(SftpRequest::Download { remote: p.to_string() }); ui.close_menu();

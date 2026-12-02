@@ -336,6 +336,8 @@ sftp_op_create              = "Datei erstellen"
 sftp_op_move                = "{n} Element(e) verschieben"
 sftp_op_download            = "herunterladen"
 sftp_op_upload              = "{path} hochladen"
+sftp_op_upload_tree         = "{n} Datei(en) mit ihren Ordnern hochladen"
+sftp_op_download_tree       = "Ordner herunterladen ({n} Datei(en))"
 sftp_access_denied          = "Zugriff verweigert - unzureichende Rechte zum Lesen dieses Ordners."
 sftp_read_error             = "Ordner kann nicht gelesen werden: {msg}"
 
