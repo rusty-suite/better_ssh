@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Ajouté
+- Explorateur SFTP : **dossiers** entiers. Un dossier glissé depuis l'explorateur du système est envoyé avec tout son contenu, l'arborescence est recréée sur le serveur ; clic droit sur un dossier distant « Télécharger » : il est recréé en local avec tout son contenu. Liens symboliques non suivis, noms dangereux (`..`, `/`) refusés, profondeur bornée.
+
+### Corrigé
+- Terminal : après avoir créé ou renommé un dossier dans l'explorateur (ou modifié le chemin), le premier caractère tapé dans le terminal n'apparaissait pas. Le champ rend maintenant le focus aussitôt, et le terminal reprend le clavier dès qu'un champ disparaît, quel qu'il soit.
+
+### Modifié
+- Kit de la suite v0.9.0 : une mise à jour non signée par Rusty Suite est refusée.
+
 ## [0.9.1] - 2026-12-01
 
 ### Corrigé

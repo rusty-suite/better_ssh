@@ -36,6 +36,10 @@ pub enum SftpCommand {
     CreateFile(String),
     MovePaths { paths: Vec<String>, dest: String },
     Download { remote: String, local: std::path::PathBuf },
+    /// Envoi d'une arborescence locale (dossiers recréés sur le serveur).
+    UploadTree(super::tree::UploadPlan),
+    /// Téléchargement d'un dossier distant complet dans `local`.
+    DownloadTree { remote: String, local: std::path::PathBuf },
 }
 
 // ─── Types de messages ────────────────────────────────────────────────────────
@@ -238,6 +242,10 @@ pub enum SftpOp {
     Move(usize),
     Download,
     Upload(String),
+    /// Envoi d'une arborescence : nombre de fichiers envoyés.
+    UploadTree(usize),
+    /// Téléchargement d'un dossier : nombre de fichiers reçus.
+    DownloadTree(usize),
 }
 
 impl SftpOp {
@@ -252,6 +260,8 @@ impl SftpOp {
             Self::Move(n) => Lang::fmt_n(&lang.sftp_op_move, *n),
             Self::Download => lang.sftp_op_download.clone(),
             Self::Upload(path) => Lang::fmt(&lang.sftp_op_upload, &[("path", path)]),
+            Self::UploadTree(n) => Lang::fmt_n(&lang.sftp_op_upload_tree, *n),
+            Self::DownloadTree(n) => Lang::fmt_n(&lang.sftp_op_download_tree, *n),
         }
     }
 }
@@ -682,6 +692,16 @@ async fn run_sftp_handler(
                     ok,
                     msg: errors.join("; "),
                 });
+            }
+            SftpCommand::UploadTree(plan) => {
+                let (sent, errors) = client.upload_tree(&plan).await;
+                log::info!("SFTP envoi d'arborescence : {sent} fichier(s), {} erreur(s)", errors.len());
+                let _ = event_tx.send(SessionEvent::SftpOpResult { op: SftpOp::UploadTree(sent), ok: errors.is_empty(), msg: errors.join("; ") });
+            }
+            SftpCommand::DownloadTree { remote, local } => {
+                let (received, errors) = client.download_tree(&remote, &local).await;
+                log::info!("SFTP téléchargement de dossier : {received} fichier(s), {} erreur(s)", errors.len());
+                let _ = event_tx.send(SessionEvent::SftpOpResult { op: SftpOp::DownloadTree(received), ok: errors.is_empty(), msg: errors.join("; ") });
             }
             SftpCommand::Download { remote, local } => {
                 log::debug!("SFTP download : {} → {}", remote, local.display());

@@ -344,6 +344,8 @@ sftp_op_create              = "create file"
 sftp_op_move                = "move {n} item(s)"
 sftp_op_download            = "download"
 sftp_op_upload              = "upload {path}"
+sftp_op_upload_tree         = "upload {n} file(s) with their folders"
+sftp_op_download_tree       = "download the folder ({n} file(s))"
 sftp_access_denied          = "Access denied - insufficient rights to read this folder."
 sftp_read_error             = "Unable to read the folder: {msg}"
 

@@ -890,10 +890,12 @@ impl RustyBsshApp {
         let Some(release) = self.update.clone() else { return };
         let (dir, ua) = (self.work_dir.clone(), user_agent());
         let checksum_text = self.kit_lang.t("kit.update_checksum");
+        let unsigned_text = self.kit_lang.t("kit.update_unsigned");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let r = update::install(&release, VERSION, &dir, &ua).map_err(|e| match e {
                 update::UpdateError::Checksum => checksum_text,
+                update::UpdateError::Unsigned => unsigned_text,
                 other => other.to_string(),
             });
             let _ = tx.send(r);

@@ -334,6 +334,8 @@ sftp_op_create              = "créer le fichier"
 sftp_op_move                = "déplacer {n} élément(s)"
 sftp_op_download            = "télécharger"
 sftp_op_upload              = "envoyer {path}"
+sftp_op_upload_tree         = "envoyer {n} fichier(s) avec leurs dossiers"
+sftp_op_download_tree       = "télécharger le dossier ({n} fichier(s))"
 sftp_access_denied          = "Accès refusé - droits insuffisants pour lire ce répertoire."
 sftp_read_error             = "Impossible de lire le répertoire : {msg}"
 
