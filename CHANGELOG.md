@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.10.0] - 2026-12-02
+
 ### Ajouté
 - Explorateur SFTP : **dossiers** entiers. Un dossier glissé depuis l'explorateur du système est envoyé avec tout son contenu, l'arborescence est recréée sur le serveur ; clic droit sur un dossier distant « Télécharger » : il est recréé en local avec tout son contenu. Liens symboliques non suivis, noms dangereux (`..`, `/`) refusés, profondeur bornée.
 
