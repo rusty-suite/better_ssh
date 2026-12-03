@@ -458,21 +458,13 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                 continue;
             }
             let look = look_of(cell, is_selected(r, c));
-            // Regroupe les cellules voisines de même aspect en un seul tracé de texte
-            // (un caractère large reste seul : sa largeur ne suit pas la grille).
-            let mut text = String::new();
-            let mut end = c;
+            // Fond : regroupé en bandes de même couleur (un seul rectangle par bande).
+            let mut end = c + 1;
             while end < cols {
                 let Some(cl) = screen.cell(r, end) else { break };
-                if cl.is_wide_continuation() {
-                    end += 1;
-                    continue;
-                }
-                if end != c && (look_of(cl, is_selected(r, end)) != look || cl.is_wide() || cell.is_wide()) {
+                if !cl.is_wide_continuation() && look_of(cl, is_selected(r, end)).bg != look.bg {
                     break;
                 }
-                let s = cl.contents();
-                text.push_str(if s.is_empty() { " " } else { &s });
                 end += 1;
             }
             let x0 = origin.x + c as f32 * cell_w;
@@ -480,18 +472,25 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
             if look.bg != DEFAULT_BG {
                 painter.rect_filled(run, 0.0, look.bg);
             }
-            if !text.trim().is_empty() {
-                painter.text(run.min, Align2::LEFT_TOP, &text, font.clone(), look.fg);
-                if look.bold {
-                    // Pas de police grasse monospace : double frappe décalée.
-                    painter.text(run.min + Vec2::new(0.6, 0.0), Align2::LEFT_TOP, &text, font.clone(), look.fg);
+            // Texte : chaque caractère à sa case exacte. Tracer une bande d'un bloc ferait
+            // glisser les lettres dès que la largeur réelle d'un glyphe (arrondi au pixel,
+            // police de secours pour un accent ou un symbole) diffère de la grille : elles
+            // se chevauchaient et cachaient leurs voisines en éditant une ligne.
+            for k in c..end {
+                let Some(cl) = screen.cell(r, k) else { break };
+                if cl.is_wide_continuation() {
+                    continue;
+                }
+                let cl_look = look_of(cl, is_selected(r, k));
+                let pos = Pos2::new(origin.x + k as f32 * cell_w, y);
+                draw_glyph(&painter, pos, &cl.contents(), &font, cl_look.fg, cl_look.bold);
+                if cl_look.underline {
+                    let width = if cl.is_wide() { 2.0 } else { 1.0 } * cell_w;
+                    let y_u = y + cell_h - 1.0;
+                    painter.line_segment([Pos2::new(pos.x, y_u), Pos2::new(pos.x + width, y_u)], (1.0, cl_look.fg));
                 }
             }
-            if look.underline {
-                let y_u = run.max.y - 1.0;
-                painter.line_segment([Pos2::new(run.min.x, y_u), Pos2::new(run.max.x, y_u)], (1.0, look.fg));
-            }
-            c = end.max(c + 1);
+            c = end;
         }
     }
 
@@ -504,7 +503,15 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
             Vec2::new(cell_w, cell_h),
         );
         if focused {
-            painter.rect_filled(cur, 0.0, Color32::from_white_alpha(170));
+            // Bloc plein, et le caractère dessous redessiné en couleur inverse : le curseur
+            // ne doit jamais cacher la lettre sur laquelle il se trouve.
+            let cell = screen.cell(cr, cc);
+            let wide = cell.is_some_and(|c| c.is_wide());
+            let cur = if wide { Rect::from_min_size(cur.min, Vec2::new(2.0 * cell_w, cell_h)) } else { cur };
+            painter.rect_filled(cur, 0.0, CURSOR_COLOR);
+            if let Some(cell) = cell {
+                draw_glyph(&painter, cur.min, &cell.contents(), &font, DEFAULT_BG, cell.bold());
+            }
         } else {
             painter.rect_stroke(cur, 0.0, (1.0, Color32::from_white_alpha(120)), egui::StrokeKind::Inside);
         }
@@ -542,6 +549,21 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
         state.parser.screen_mut().set_scrollback(0);
         state.selection = None;
         Some(to_send)
+    }
+}
+
+/// Couleur du curseur (bloc plein quand le terminal a le focus).
+const CURSOR_COLOR: Color32 = Color32::from_rgb(200, 205, 212);
+
+/// Un caractère d'une case (rien pour une case vide ou une espace). Pas de police grasse
+/// monospace : le gras est une double frappe décalée.
+fn draw_glyph(painter: &egui::Painter, pos: Pos2, text: &str, font: &FontId, color: Color32, bold: bool) {
+    if text.trim().is_empty() {
+        return;
+    }
+    painter.text(pos, Align2::LEFT_TOP, text, font.clone(), color);
+    if bold {
+        painter.text(pos + Vec2::new(0.6, 0.0), Align2::LEFT_TOP, text, font.clone(), color);
     }
 }
 
@@ -592,6 +614,11 @@ fn history_helper(state: &mut TerminalState, ui: &mut Ui, rect: Rect, lang: &Lan
             });
         });
     if let Some(cmd) = chosen {
+        // À l'invite du shell : la ligne en cours est d'abord vidée (Ctrl+E fin de ligne,
+        // Ctrl+U efface jusqu'au début), sinon la commande s'ajouterait à ce qui était tapé.
+        if !state.parser.screen().alternate_screen() {
+            to_send.extend_from_slice(&[0x05, 0x15]);
+        }
         to_send.extend_from_slice(cmd.as_bytes());
         state.typed = cmd;
         close = true;
@@ -661,6 +688,26 @@ mod tests {
         assert_eq!(row(&t, 0), "heXYo");
         assert_eq!(row(&t, 1), "world");
         assert_eq!(t.screen().cursor_position(), (0, 4));
+    }
+
+    #[test]
+    fn editing_a_recalled_command_keeps_every_character() {
+        // Commande rappelée (flèche haut), puis édition au milieu comme le fait bash/readline :
+        // flèches (retour arrière), insertion (ESC[@), suppression (ESC[P), réécriture de la fin.
+        let mut t = term();
+        t.feed(b"$ ls -la /etc");
+        t.feed(b"\x08\x08\x08\x08"); // curseur sur « /etc »
+        t.feed(b"\x1b[1@X");
+        assert_eq!(row(&t, 0), "$ ls -la X/etc");
+        t.feed(b"\x08\x1b[P");
+        assert_eq!(row(&t, 0), "$ ls -la /etc");
+        // readline sans ESC[@ : réécrit la fin puis recule.
+        t.feed(b"Y/etc\x08\x08\x08\x08");
+        assert_eq!(row(&t, 0), "$ ls -la Y/etc");
+        // Ligne remplacée par une commande plus courte de l'historique : fin effacée (ESC[K).
+        t.feed(b"\r$ pwd\x1b[K");
+        assert_eq!(row(&t, 0), "$ pwd");
+        assert_eq!(t.screen().cursor_position(), (0, 5));
     }
 
     #[test]
