@@ -523,7 +523,7 @@ async fn run_session(
                         let sftp_ch = session.channel_open_session().await?;
                         sftp_ch.request_subsystem(true, "sftp").await?;
                         let sftp = SftpSession::new(sftp_ch.into_stream()).await?;
-                        sftp.write(&remote_path, &content).await?;
+                        super::sftp::write_file(&sftp, &remote_path, &content).await?;
                         Ok(content.len())
                     }
                     .await;

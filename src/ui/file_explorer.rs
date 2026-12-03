@@ -75,6 +75,9 @@ pub struct FileExplorerState {
     // UI
     pub view_mode: ViewMode,
     pub search_query: String,
+    /// Afficher les fichiers cachés (nom commençant par un point : `.env`, `.gitignore`…).
+    /// Masqués par défaut, comme dans les explorateurs habituels ; Ctrl+H ou le bouton œil.
+    pub show_hidden: bool,
     // Toasts
     pub toasts: Vec<Toast>,
     // Favoris (label, chemin)
@@ -112,6 +115,7 @@ impl FileExplorerState {
             clipboard: None,
             view_mode: ViewMode::List,
             search_query: String::new(),
+            show_hidden: false,
             toasts: Vec::new(),
             favorites: vec![
                 (ph::HOUSE, "/root".into()),
@@ -128,6 +132,17 @@ impl FileExplorerState {
             current_uid: None,
             dir_error: None,
         }
+    }
+
+    /// Entrées affichées selon le réglage des fichiers cachés (avant le filtre de recherche).
+    pub fn shown_entries(&self) -> impl Iterator<Item = &RemoteEntry> {
+        let show_hidden = self.show_hidden;
+        self.entries.iter().filter(move |e| show_hidden || !is_hidden(&e.name))
+    }
+
+    /// Nombre de fichiers cachés du dossier courant.
+    pub fn hidden_count(&self) -> usize {
+        self.entries.iter().filter(|e| is_hidden(&e.name)).count()
     }
 
     pub fn add_toast(&mut self, msg: impl Into<String>) {
@@ -178,6 +193,11 @@ impl FileExplorerState {
 
 /// Couleur d'accès selon les permissions Unix et l'utilisateur SSH courant.
 /// Vert = accès complet, Jaune = lecture seule, Rouge = refusé, Gris = inconnu.
+/// Fichier ou dossier caché (convention Unix : le nom commence par un point).
+pub fn is_hidden(name: &str) -> bool {
+    name.starts_with('.') && name != "." && name != ".."
+}
+
 fn access_color(entry: &RemoteEntry, username: &str, current_uid: Option<u32>) -> Color32 {
     if username == "root" {
         return Color32::from_rgb(80, 210, 80);
@@ -276,7 +296,15 @@ fn handle_shortcuts(
             }
         }
         if i.consume_key(Modifiers::CTRL, Key::A) {
-            state.selected = state.entries.iter().map(|e| e.path.clone()).collect();
+            state.selected = state.shown_entries().map(|e| e.path.clone()).collect();
+        }
+        if i.consume_key(Modifiers::CTRL, Key::H) {
+            state.show_hidden = !state.show_hidden;
+            // Une sélection qui contient des éléments désormais masqués ne doit pas être
+            // supprimée ou déplacée sans qu'on la voie.
+            if !state.show_hidden {
+                state.selected.retain(|p| !is_hidden(&filename_of(p)));
+            }
         }
         if i.consume_key(Modifiers::CTRL, Key::C) && !state.selected.is_empty() {
             state.clipboard = Some(ClipEntry {
@@ -542,6 +570,13 @@ fn render_toolbar(
             if ui.small_button(ph::rich(vl, 14.0)).on_hover_text(vl_tip).clicked() {
                 state.view_mode = if state.view_mode == ViewMode::Grid { ViewMode::List } else { ViewMode::Grid };
             }
+            let (eye, eye_tip) = if state.show_hidden { (ph::EYE, lang.fe_hide_hidden.as_str()) } else { (ph::EYE_SLASH, lang.fe_show_hidden.as_str()) };
+            if ui.add(egui::Button::new(ph::rich(eye, 14.0)).small().selected(state.show_hidden)).on_hover_text(eye_tip).clicked() {
+                state.show_hidden = !state.show_hidden;
+                if !state.show_hidden {
+                    state.selected.retain(|p| !is_hidden(&filename_of(p)));
+                }
+            }
             if ui.small_button(ph::rich(ph::ARROWS_CLOCKWISE, 14.0)).on_hover_text(&lang.fe_refresh_hint).clicked() {
                 state.loading = true;
                 *req = Some(SftpRequest::ListDir(state.current_path.clone()));
@@ -660,7 +695,7 @@ fn render_content(
     }
 
     let filter = state.search_query.to_lowercase();
-    let visible: Vec<RemoteEntry> = state.entries.iter()
+    let visible: Vec<RemoteEntry> = state.shown_entries()
         .filter(|e| filter.is_empty() || e.name.to_lowercase().contains(&filter))
         .cloned().collect();
 
@@ -1032,8 +1067,14 @@ fn render_status_bar(
         ui.label(egui::RichText::new(&state.current_path).small().weak().monospace());
         ui.separator();
         ui.label(egui::RichText::new(
-            crate::i18n::Lang::fmt_n(&lang.fe_items, state.entries.len())
+            crate::i18n::Lang::fmt_n(&lang.fe_items, state.shown_entries().count())
         ).small().weak());
+        let hidden = state.hidden_count();
+        if hidden > 0 && !state.show_hidden {
+            ui.separator();
+            ui.label(egui::RichText::new(crate::i18n::Lang::fmt_n(&lang.fe_hidden_count, hidden)).small().weak())
+                .on_hover_text(&lang.fe_show_hidden);
+        }
         if !state.selected.is_empty() {
             ui.separator();
             ui.label(egui::RichText::new(
@@ -1178,4 +1219,25 @@ fn filename_of(path: &str) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod hidden_tests {
+    use super::*;
+
+    fn entry(name: &str) -> RemoteEntry {
+        RemoteEntry { name: name.into(), path: format!("/srv/{name}"), is_dir: false, size: 0, modified: None, permissions: None, owner_uid: None, group_gid: None }
+    }
+
+    #[test]
+    fn hidden_files_are_masked_until_shown() {
+        let mut s = FileExplorerState::new();
+        s.entries = [".env", ".gitignore", "site.html", "ci.yml"].iter().map(|n| entry(n)).collect();
+        let names = |s: &FileExplorerState| s.shown_entries().map(|e| e.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&s), ["site.html", "ci.yml"]);
+        assert_eq!(s.hidden_count(), 2);
+        s.show_hidden = true;
+        assert_eq!(names(&s).len(), 4);
+        assert!(is_hidden(".env") && !is_hidden("site.html") && !is_hidden(".."));
+    }
 }
