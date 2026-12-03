@@ -3,7 +3,22 @@
 /// upload, création de dossier, suppression et renommage.
 use anyhow::Result;
 use russh_sftp::client::SftpSession;
+use russh_sftp::protocol::OpenFlags;
 use std::path::PathBuf;
+use tokio::io::AsyncWriteExt;
+
+/// Écrit un fichier distant entier : créé s'il n'existe pas, vidé s'il existe.
+///
+/// `SftpSession::write` de russh-sftp ouvre le fichier en écriture seule, sans création
+/// ni troncature : un nouveau fichier échouait (« No such file ») et un fichier existant
+/// plus long gardait la fin de son ancien contenu. Utilisé pour tous les envois.
+pub async fn write_file(session: &SftpSession, path: &str, data: &[u8]) -> Result<()> {
+    let mut file = session.open_with_flags(path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await?;
+    file.write_all(data).await?;
+    // Fermeture explicite : le serveur confirme que tout est écrit avant le message « envoyé ».
+    file.shutdown().await?;
+    Ok(())
+}
 
 // ─── Entrée de répertoire ─────────────────────────────────────────────────────
 
@@ -82,7 +97,7 @@ impl SftpClient {
     pub async fn upload_file(&self, local_path: &PathBuf, remote_path: &str) -> Result<u64> {
         let data = tokio::fs::read(local_path).await?;
         let size = data.len() as u64;
-        self.session.write(remote_path, &data).await?;
+        write_file(&self.session, remote_path, &data).await?;
         Ok(size)
     }
 
@@ -170,7 +185,7 @@ impl SftpClient {
 
     /// Crée un fichier distant vide.
     pub async fn create_empty_file(&self, path: &str) -> Result<()> {
-        self.session.write(path, &[] as &[u8]).await?;
+        write_file(&self.session, path, &[]).await?;
         Ok(())
     }
 
@@ -178,5 +193,85 @@ impl SftpClient {
     /// Le répertoire courant SFTP appartient à l'utilisateur connecté.
     pub async fn get_current_uid(&self) -> Option<u32> {
         self.session.metadata(".").await.ok()?.uid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use russh_sftp::protocol::{FileAttributes, Handle, Status, StatusCode};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    /// Serveur SFTP en mémoire qui suit les règles d'OpenSSH : ouvrir sans CREATE un fichier
+    /// absent échoue, TRUNCATE vide le fichier.
+    #[derive(Clone, Default)]
+    struct MemServer {
+        files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+        open: Arc<Mutex<HashMap<String, String>>>,
+    }
+
+    fn ok(id: u32) -> Status {
+        Status { id, status_code: StatusCode::Ok, error_message: String::new(), language_tag: String::new() }
+    }
+
+    impl russh_sftp::server::Handler for MemServer {
+        type Error = StatusCode;
+
+        fn unimplemented(&self) -> Self::Error {
+            StatusCode::OpUnsupported
+        }
+
+        async fn open(&mut self, id: u32, filename: String, pflags: OpenFlags, _: FileAttributes) -> Result<Handle, Self::Error> {
+            let mut files = self.files.lock().unwrap();
+            if !files.contains_key(&filename) {
+                if !pflags.contains(OpenFlags::CREATE) {
+                    return Err(StatusCode::NoSuchFile);
+                }
+                files.insert(filename.clone(), Vec::new());
+            }
+            if pflags.contains(OpenFlags::TRUNCATE) {
+                files.insert(filename.clone(), Vec::new());
+            }
+            let handle = format!("h{id}");
+            self.open.lock().unwrap().insert(handle.clone(), filename);
+            Ok(Handle { id, handle })
+        }
+
+        async fn write(&mut self, id: u32, handle: String, offset: u64, data: Vec<u8>) -> Result<Status, Self::Error> {
+            let name = self.open.lock().unwrap().get(&handle).cloned().ok_or(StatusCode::Failure)?;
+            let mut files = self.files.lock().unwrap();
+            let f = files.get_mut(&name).ok_or(StatusCode::Failure)?;
+            let end = offset as usize + data.len();
+            if f.len() < end {
+                f.resize(end, 0);
+            }
+            f[offset as usize..end].copy_from_slice(&data);
+            Ok(ok(id))
+        }
+
+        async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
+            self.open.lock().unwrap().remove(&handle);
+            Ok(ok(id))
+        }
+    }
+
+    #[tokio::test]
+    async fn new_files_are_created_and_existing_ones_fully_replaced() {
+        let server = MemServer::default();
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        russh_sftp::server::run(server_io, server.clone()).await;
+        let session = SftpSession::new(client_io).await.unwrap();
+        // Fichiers qui n'existent pas encore, y compris ceux qui commencent par un point.
+        for name in ["/srv/.env", "/srv/.gitignore", "/srv/site.html", "/srv/ci.yml"] {
+            write_file(&session, name, b"contenu").await.unwrap_or_else(|e| panic!("{name} : {e}"));
+        }
+        // Remplacer par un contenu plus court : rien de l'ancien ne reste.
+        write_file(&session, "/srv/site.html", b"court").await.unwrap();
+        let files = server.files.lock().unwrap();
+        assert_eq!(files["/srv/.env"], b"contenu");
+        assert_eq!(files["/srv/.gitignore"], b"contenu");
+        assert_eq!(files["/srv/ci.yml"], b"contenu");
+        assert_eq!(files["/srv/site.html"], b"court");
     }
 }

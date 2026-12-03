@@ -8,6 +8,16 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-03
+
+### Ajouté
+- Explorateur SFTP : **fichiers cachés** (`.env`, `.gitignore`…) masqués par défaut, affichés avec le bouton œil ou Ctrl+H ; la barre d'état indique combien sont masqués.
+
+### Corrigé
+- Envoi de fichiers : un fichier qui n'existait pas encore sur le serveur n'était pas créé (échec « No such file ») et un fichier remplacé par un plus court gardait la fin de l'ancien contenu. Les fichiers sont maintenant créés ou vidés avant l'écriture, puis fermés avant d'annoncer l'envoi.
+- Terminal : des caractères disparaissaient en éditant une commande (historique, flèches) : le curseur cachait la lettre sous lui et les lettres tracées en bloc pouvaient glisser et se chevaucher. Chaque caractère est maintenant tracé à sa case, et la lettre sous le curseur reste lisible.
+- Historique des commandes : choisir une commande remplace la ligne en cours au lieu de s'y ajouter.
+
 ## [0.10.0] - 2026-12-02
 
 ### Ajouté
