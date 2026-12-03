@@ -703,6 +703,8 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     let msg = Lang::fmt(&app.lang.app_ssh_disconnected, &[("msg", &reason.text(&app.lang))]);
                     tab.terminal.status_line(33, &format!("[{msg}]"));
                     tab.session = None;
+                    tab.file_explorer.transfer = None;
+                    tab.file_explorer.upload_conflict = None;
                 }
                 SessionEvent::Error(err) => {
                     tab.connected = false;
@@ -712,6 +714,8 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     let msg = Lang::fmt(&app.lang.app_ssh_error, &[("err", &err.text(&app.lang))]);
                     tab.terminal.status_line(31, &msg);
                     tab.session = None;
+                    tab.file_explorer.transfer = None;
+                    tab.file_explorer.upload_conflict = None;
                 }
                 SessionEvent::Signal(sig) => {
                     let msg = Lang::fmt(&app.lang.app_ssh_signal, &[("sig", &sig)]);
@@ -734,6 +738,14 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                 SessionEvent::SftpUid(uid) => {
                     tab.file_explorer.current_uid = Some(uid);
                 }
+                SessionEvent::SftpProgress(p) => {
+                    tab.file_explorer.transfer = Some(p);
+                }
+                SessionEvent::SftpUploadConflicts { plan, existing } => {
+                    // Rien n'est envoyé tant que l'utilisateur n'a pas choisi.
+                    tab.file_explorer.transfer = None;
+                    tab.file_explorer.upload_conflict = Some(crate::ui::file_explorer::UploadConflict { plan, existing });
+                }
                 SessionEvent::SftpOpResult { op, ok, msg } => {
                     // Détecte les erreurs de listage de répertoire.
                     let listed_path = match &op {
@@ -742,6 +754,9 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                     };
                     let op_text = op.text(&app.lang);
                     if !ok { app.op_failed = true; }
+                    if matches!(op, SftpOp::UploadTree(_)) {
+                        tab.file_explorer.transfer = None;
+                    }
 
                     if ok {
                         tab.file_explorer.add_toast(op_text.to_string());

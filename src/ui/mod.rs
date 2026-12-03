@@ -1029,16 +1029,9 @@ fn handle_sftp_request(app: &mut RustyBsshApp, tab_idx: usize, req: SftpRequest)
                 }
             }
         }
-        SftpRequest::Upload(files) => {
-            for (local, remote) in files {
-                match std::fs::read(&local) {
-                    Ok(content) => {
-                        if let Some(session) = &app.tabs[tab_idx].session {
-                            session.upload_file(content, remote);
-                        }
-                    }
-                    Err(e) => app.tabs[tab_idx].file_explorer.add_toast(format!("{} : {e}", local.display())),
-                }
+        SftpRequest::PrepareUpload(plan) => {
+            if let Some(session) = &app.tabs[tab_idx].session {
+                session.send_sftp(SftpCommand::PrepareUpload(plan));
             }
         }
         SftpRequest::UploadTree(plan) => {

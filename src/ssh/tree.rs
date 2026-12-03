@@ -70,6 +70,28 @@ fn add_dir(plan: &mut UploadPlan, local: &Path, remote: &str, depth: usize) {
     }
 }
 
+/// `path` est `dir` lui-même ou se trouve dessous (chemins distants `/`).
+pub fn is_under(path: &str, dir: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    path == dir || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
+}
+
+impl UploadPlan {
+    /// Le même envoi sans les fichiers déjà présents sur le serveur (choix « Ignorer les
+    /// existants ») ; les dossiers sont gardés, les créer à nouveau est sans effet.
+    pub fn without(&self, existing: &[String]) -> UploadPlan {
+        UploadPlan {
+            dirs: self.dirs.clone(),
+            files: self.files.iter().filter(|(_, r)| !existing.contains(r)).cloned().collect(),
+        }
+    }
+
+    /// Rien à faire : aucun dossier à créer et aucun fichier à envoyer.
+    pub fn is_empty(&self) -> bool {
+        self.dirs.is_empty() && self.files.is_empty()
+    }
+}
+
 /// Chemin local d'un élément distant téléchargé dans `dir` ; `None` si son nom sortirait du dossier.
 pub fn local_child(dir: &Path, name: &str) -> Option<PathBuf> {
     safe_name(name).then(|| dir.join(name))
@@ -111,6 +133,27 @@ mod tests {
         for bad in ["..", ".", "", "../etc", "a/b", "a\\b", "x\0y"] {
             assert_eq!(local_child(dir, bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn skipping_existing_files_keeps_the_rest_of_the_upload() {
+        let plan = UploadPlan {
+            dirs: vec!["/srv/site".into()],
+            files: vec![(PathBuf::from("a"), "/srv/site/index.html".into()), (PathBuf::from("b"), "/srv/site/.env".into())],
+        };
+        let rest = plan.without(&["/srv/site/.env".to_string()]);
+        assert_eq!(rest.dirs, ["/srv/site"]);
+        assert_eq!(rest.files, [(PathBuf::from("a"), "/srv/site/index.html".to_string())]);
+        assert!(!rest.is_empty());
+        assert!(UploadPlan::default().is_empty());
+    }
+
+    #[test]
+    fn paths_under_a_folder_are_recognised() {
+        assert!(is_under("/srv/site/a.txt", "/srv/site"));
+        assert!(is_under("/srv/site", "/srv/site/"));
+        assert!(!is_under("/srv/site2/a.txt", "/srv/site"));
+        assert!(is_under("/a", "/"));
     }
 
     #[test]
