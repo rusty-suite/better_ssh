@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.12.0] - 2026-12-04
+
 ### Ajouté
 - Glisser-déposer vers l'explorateur SFTP : si des fichiers **existent déjà** à destination, une question les liste et propose « Écraser », « Ignorer les existants » ou « Annuler » ; rien n'est remplacé sans accord.
 - **Barre d'envoi animée** sous l'explorateur : vérification préalable, puis fichier en cours, nombre de fichiers et octets envoyés (même pendant un gros fichier).
