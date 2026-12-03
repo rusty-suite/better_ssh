@@ -2,7 +2,8 @@
 /// Panneau gauche : favoris / accès rapide.
 /// Panneau droit  : barre d'outils, contenu (grille ou liste), barre de statut.
 /// La permission d'accès de l'utilisateur courant est codée par couleur.
-use crate::ssh::sftp::RemoteEntry;
+use crate::ssh::sftp::{RemoteEntry, TransferProgress};
+use crate::ssh::tree::UploadPlan;
 use crate::ui::icons as ph;
 use egui::{Color32, FontId, Key, Modifiers, Pos2, Rect, ScrollArea, Stroke, Ui, Vec2};
 use std::collections::HashSet;
@@ -37,10 +38,11 @@ pub enum SftpRequest {
     Mkdir(String),
     CreateFile(String),
     Download { remote: String },
-    /// Fichiers locaux déposés depuis l'explorateur du système : (local, chemin distant).
-    Upload(Vec<(std::path::PathBuf, String)>),
-    /// Dossiers (et fichiers) déposés : arborescence recréée sur le serveur.
-    UploadTree(crate::ssh::tree::UploadPlan),
+    /// Fichiers et dossiers déposés depuis le système : vérifiés d'abord (fichiers déjà
+    /// présents → question), puis envoyés.
+    PrepareUpload(UploadPlan),
+    /// Envoi confirmé (après la question d'écrasement) : part sans nouvelle vérification.
+    UploadTree(UploadPlan),
     /// Téléchargement d'un dossier distant complet.
     DownloadDir { remote: String },
 }
@@ -90,6 +92,25 @@ pub struct FileExplorerState {
     pub current_uid: Option<u32>,
     /// Erreur de listage du répertoire courant (accès refusé, etc.). None si aucun problème.
     pub dir_error: Option<String>,
+    /// Envoi en cours : barre animée (vérification, puis fichiers et octets envoyés).
+    pub transfer: Option<TransferProgress>,
+    /// Envoi en attente : des fichiers existent déjà à destination (question à l'utilisateur).
+    pub upload_conflict: Option<UploadConflict>,
+}
+
+/// Envoi suspendu tant que l'utilisateur n'a pas choisi d'écraser ou non.
+pub struct UploadConflict {
+    pub plan: UploadPlan,
+    /// Chemins distants déjà présents.
+    pub existing: Vec<String>,
+}
+
+/// Choix dans la question d'écrasement.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ConflictChoice {
+    Overwrite,
+    SkipExisting,
+    Cancel,
 }
 
 impl FileExplorerState {
@@ -131,6 +152,8 @@ impl FileExplorerState {
             loaded: false,
             current_uid: None,
             dir_error: None,
+            transfer: None,
+            upload_conflict: None,
         }
     }
 
@@ -376,17 +399,38 @@ pub fn render(
             render_toolbar(state, ui, lang, &mut req);
             ui.separator();
 
-            let status_h = 22.0;
+            // La barre d'envoi prend place au-dessus de la barre d'état.
+            let status_h = if state.transfer.is_some() { 50.0 } else { 22.0 };
             let content_h = (ui.available_height() - status_h - 6.0).max(40.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), content_h), |ui| {
                 render_content(state, ui, lang, username, current_uid, &mut req);
             });
             ui.separator();
+            if let Some(p) = &state.transfer {
+                render_transfer(ui, p, lang);
+            }
             render_status_bar(state, ui, lang, username);
         });
     });
 
     handle_dnd(state, ui, area, lang, &mut req);
+    if let Some(choice) = conflict_dialog(state, ui.ctx(), lang) {
+        if let Some(c) = state.upload_conflict.take() {
+            let plan = match choice {
+                ConflictChoice::Overwrite => Some(c.plan),
+                ConflictChoice::SkipExisting => Some(c.plan.without(&c.existing)).filter(|p| !p.files.is_empty()),
+                ConflictChoice::Cancel => None,
+            };
+            match plan {
+                Some(plan) => {
+                    state.transfer = Some(TransferProgress::preparing(plan.files.len()));
+                    req = Some(SftpRequest::UploadTree(plan));
+                }
+                None if choice == ConflictChoice::SkipExisting => state.add_toast(lang.fe_conflict_nothing.clone()),
+                None => {}
+            }
+        }
+    }
     render_toasts(state, ui);
     req
 }
@@ -473,27 +517,13 @@ fn handle_dnd(state: &mut FileExplorerState, ui: &mut Ui, area: Rect, lang: &cra
         ctx.request_repaint();
     }
     if !dropped.is_empty() {
-        // Dossiers déposés : toute l'arborescence est recréée sur le serveur (avec les
-        // fichiers déposés en même temps).
-        if dropped.iter().any(|p| p.is_dir()) {
-            let plan = crate::ssh::tree::plan_upload(&dropped, &target);
+        // Fichiers et dossiers déposés : l'arborescence est recréée sur le serveur. Le
+        // serveur vérifie d'abord ce qui existe déjà (question d'écrasement si besoin).
+        let plan = crate::ssh::tree::plan_upload(&dropped, &target);
+        if !plan.is_empty() {
             state.add_toast(Lang::fmt(&lang.fe_dnd_uploading, &[("n", &plan.files.len().to_string()), ("name", &folder_label(&target))]));
-            *req = Some(SftpRequest::UploadTree(plan));
-            state.dnd_hover_target = None;
-            return;
-        }
-        let files: Vec<_> = dropped.into_iter().filter(|p| p.is_file()).collect();
-        if !files.is_empty() {
-            let base = target.trim_end_matches('/').to_string();
-            let list: Vec<(std::path::PathBuf, String)> = files
-                .into_iter()
-                .map(|f| {
-                    let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    (f, format!("{base}/{name}"))
-                })
-                .collect();
-            state.add_toast(Lang::fmt(&lang.fe_dnd_uploading, &[("n", &list.len().to_string()), ("name", &folder_label(&target))]));
-            *req = Some(SftpRequest::Upload(list));
+            state.transfer = Some(TransferProgress::preparing(plan.files.len()));
+            *req = Some(SftpRequest::PrepareUpload(plan));
         }
         state.dnd_hover_target = None;
     }
@@ -1085,6 +1115,73 @@ fn render_status_bar(
             ui.label(ph::colored(ph::USER, username, 12.0, rusty_ui::tokens::TEXT_MUTED));
         });
     });
+}
+
+// ─── Envoi : progression et question d'écrasement ────────────────────────────
+
+/// Barre d'envoi : roue animée (le transfert vit), fichier en cours, octets envoyés.
+fn render_transfer(ui: &mut Ui, p: &TransferProgress, lang: &crate::i18n::Lang) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(14.0));
+        let text = if p.current.is_empty() {
+            lang.fe_transfer_preparing.clone()
+        } else {
+            crate::i18n::Lang::fmt(&lang.fe_transfer_progress, &[
+                ("done", &(p.files_done + 1).min(p.files_total).to_string()),
+                ("total", &p.files_total.to_string()),
+                ("name", &filename_of(&p.current)),
+            ])
+        };
+        ui.label(egui::RichText::new(text).small()).on_hover_text(&p.current);
+    });
+    let bytes = crate::i18n::Lang::fmt(&lang.fe_transfer_bytes, &[("done", &lang.format_size(p.bytes_done)), ("total", &lang.format_size(p.bytes_total))]);
+    // Pendant la vérification, la barre défile sans valeur (animation seule).
+    let bar = if p.current.is_empty() {
+        egui::ProgressBar::new(0.0).animate(true)
+    } else {
+        egui::ProgressBar::new(p.fraction()).animate(true).text(bytes)
+    };
+    ui.add(bar.desired_height(12.0));
+    ui.ctx().request_repaint_after(Duration::from_millis(50));
+}
+
+/// Nombre de fichiers listés dans la question avant « … et N autre(s) ».
+const CONFLICT_LIST_MAX: usize = 8;
+
+/// Question « fichiers déjà présents » : écraser, ignorer les existants ou annuler.
+fn conflict_dialog(state: &FileExplorerState, ctx: &egui::Context, lang: &crate::i18n::Lang) -> Option<ConflictChoice> {
+    let conflict = state.upload_conflict.as_ref()?;
+    let mut choice = None;
+    egui::Window::new(&lang.fe_conflict_title)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.label(crate::i18n::Lang::fmt_n(&lang.fe_conflict_text, conflict.existing.len()));
+            ui.add_space(4.0);
+            for path in conflict.existing.iter().take(CONFLICT_LIST_MAX) {
+                ui.label(egui::RichText::new(path).monospace().small());
+            }
+            if conflict.existing.len() > CONFLICT_LIST_MAX {
+                ui.label(egui::RichText::new(crate::i18n::Lang::fmt_n(&lang.fe_conflict_more, conflict.existing.len() - CONFLICT_LIST_MAX)).small().weak());
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(&lang.fe_conflict_overwrite).clicked() {
+                    choice = Some(ConflictChoice::Overwrite);
+                }
+                if ui.button(&lang.fe_conflict_skip).clicked() {
+                    choice = Some(ConflictChoice::SkipExisting);
+                }
+                if ui.button(&lang.fe_conflict_cancel).clicked() {
+                    choice = Some(ConflictChoice::Cancel);
+                }
+            });
+        });
+    if choice.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        choice = Some(ConflictChoice::Cancel);
+    }
+    choice
 }
 
 // ─── Toasts ───────────────────────────────────────────────────────────────────
