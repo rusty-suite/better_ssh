@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.11.0] - 2026-12-03
+
 ### Ajouté
 - Explorateur SFTP : **fichiers cachés** (`.env`, `.gitignore`…) masqués par défaut, affichés avec le bouton œil ou Ctrl+H ; la barre d'état indique combien sont masqués.
 
