@@ -154,6 +154,17 @@ impl TerminalState {
         line.ends_with(':') && SECRET_WORDS.iter().any(|w| line.contains(w))
     }
 
+    /// Octets d'un collage : à une invite de mot de passe, texte brut sans saut de ligne final
+    /// (voir `keys::secret_paste_bytes`) ; ailleurs, avec le mode « bracketed paste » si
+    /// l'application l'a demandé.
+    fn paste_payload(&self, text: &str) -> Vec<u8> {
+        if self.secret_prompt() {
+            keys::secret_paste_bytes(text)
+        } else {
+            keys::paste_bytes(text, self.parser.screen().bracketed_paste())
+        }
+    }
+
     /// Suit ce que l'utilisateur tape pour alimenter l'historique des commandes.
     /// Ignoré en plein écran (éditeur) et à une invite de secret.
     fn track_typing(&mut self, bytes: &[u8], is_enter: bool) {
@@ -520,12 +531,13 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                 }
                 egui::Event::Paste(text) => {
                     let m = ui.input(|i| i.modifiers);
-                    if m.ctrl && !m.shift {
+                    if m.ctrl && !m.shift && !state.secret_prompt() {
                         to_send.push(0x16); // ^V : commande de la console (nano : page suivante)
                     } else {
-                        // Ctrl+Maj+V, Maj+Inser : collage du presse-papiers.
-                        let bracketed = state.parser.screen().bracketed_paste();
-                        to_send.extend(keys::paste_bytes(&text, bracketed));
+                        // Ctrl+Maj+V, Maj+Inser, et Ctrl+V à une invite de mot de passe (le
+                        // geste le plus naturel pour coller un mot de passe) : presse-papiers.
+                        to_send.extend(state.paste_payload(&text));
+                        state.typed.clear();
                     }
                 }
                 _ => {}
@@ -685,7 +697,7 @@ fn draw_glyph(painter: &egui::Painter, pos: Pos2, text: &str, font: &FontId, col
 fn paste_clipboard(state: &mut TerminalState, out: &mut Vec<u8>) {
     if let Some(text) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
         if !text.is_empty() {
-            out.extend(keys::paste_bytes(&text, state.parser.screen().bracketed_paste()));
+            out.extend(state.paste_payload(&text));
             state.typed.clear();
         }
     }
@@ -1056,5 +1068,18 @@ mod tests {
         // Éditeur plein écran : on ne devine rien.
         t.feed(b"\x1b[?1049h");
         assert_eq!(t.current_dir(), None);
+    }
+
+    #[test]
+    fn pasting_at_a_password_prompt_sends_the_bare_text() {
+        let mut t = term();
+        // Le shell a demandé le « bracketed paste », puis une invite de mot de passe s'affiche.
+        t.feed(b"\x1b[?2004hPassword: "); // terminal de test : 20 colonnes
+        assert!(t.secret_prompt());
+        assert_eq!(t.paste_payload("S3cret!\n"), b"S3cret!");
+        // Invite ordinaire : le collage garde ses marqueurs.
+        t.feed(b"\r\nal@srv:~$ ");
+        assert!(!t.secret_prompt());
+        assert_eq!(t.paste_payload("ls"), b"\x1b[200~ls\x1b[201~");
     }
 }
