@@ -143,6 +143,9 @@ pub struct Tab {
     pub system_monitor: SystemMonitorState,
     /// true si le panneau SFTP est affiché (toggle F2).
     pub show_file_explorer: bool,
+    /// Panneau SFTP affiché à l'image précédente : à son ouverture, il rejoint le dossier
+    /// courant du terminal.
+    pub explorer_was_shown: bool,
     /// true si le panneau monitoring est affiché (toggle F3).
     pub show_system_monitor: bool,
     /// true si la session est connectée et opérationnelle.
@@ -170,6 +173,7 @@ impl Tab {
             file_explorer: FileExplorerState::new(),
             system_monitor: SystemMonitorState::new(),
             show_file_explorer: false,
+            explorer_was_shown: false,
             show_system_monitor: false,
             connected: false,
             connecting: false,
@@ -737,6 +741,14 @@ fn poll_session_events(app: &mut RustyBsshApp) {
                 }
                 SessionEvent::SftpUid(uid) => {
                     tab.file_explorer.current_uid = Some(uid);
+                }
+                SessionEvent::SftpHome(home) => {
+                    // Point de départ : le dossier personnel plutôt que la racine.
+                    let fe = &mut tab.file_explorer;
+                    if !fe.loaded && !fe.loading && fe.current_path == "/" {
+                        fe.current_path = home.clone();
+                    }
+                    fe.home = Some(home);
                 }
                 SessionEvent::SftpProgress(p) => {
                     tab.file_explorer.transfer = Some(p);

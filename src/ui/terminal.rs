@@ -65,8 +65,9 @@ pub struct TerminalState {
     pub pty_size: (u32, u32),
     /// Dernière taille communiquée au serveur (PTY ou `window-change`).
     pub sent_size: (u32, u32),
-    /// Sélection souris : (ligne, colonne) de départ et de fin, en coordonnées d'écran.
-    selection: Option<((u16, u16), (u16, u16))>,
+    /// Sélection souris : points de départ et d'arrivée (voir `TextPoint`), attachés au
+    /// texte et non à l'écran : elle suit le texte quand on fait défiler l'historique.
+    selection: Option<(TextPoint, TextPoint)>,
     /// Dernier texte sélectionné (menu contextuel « Copier »).
     pub selected_text: String,
     /// Fichier glissé-déposé en attente de confirmation.
@@ -132,6 +133,17 @@ impl TerminalState {
         }
     }
 
+    /// Dossier courant du shell, lu dans l'invite sous le curseur (voir `prompt_dir`).
+    /// `None` en plein écran (éditeur) ou si l'invite n'a pas une forme reconnue.
+    pub fn current_dir(&self) -> Option<String> {
+        let screen = self.parser.screen();
+        if screen.alternate_screen() {
+            return None;
+        }
+        let (row, col) = screen.cursor_position();
+        prompt_dir(&screen.contents_between(row, 0, row, col))
+    }
+
     /// true si le curseur est sur une invite de mot de passe (sudo, su, phrase secrète…) :
     /// ce qui est tapé ne doit pas entrer dans l'historique.
     pub fn secret_prompt(&self) -> bool {
@@ -140,6 +152,17 @@ impl TerminalState {
         let line = screen.contents_between(row, 0, row, col).to_lowercase();
         let line = line.trim_end();
         line.ends_with(':') && SECRET_WORDS.iter().any(|w| line.contains(w))
+    }
+
+    /// Octets d'un collage : à une invite de mot de passe, texte brut sans saut de ligne final
+    /// (voir `keys::secret_paste_bytes`) ; ailleurs, avec le mode « bracketed paste » si
+    /// l'application l'a demandé.
+    fn paste_payload(&self, text: &str) -> Vec<u8> {
+        if self.secret_prompt() {
+            keys::secret_paste_bytes(text)
+        } else {
+            keys::paste_bytes(text, self.parser.screen().bracketed_paste())
+        }
     }
 
     /// Suit ce que l'utilisateur tape pour alimenter l'historique des commandes.
@@ -165,14 +188,80 @@ impl TerminalState {
         }
     }
 
-    /// Texte sélectionné (vide si aucune sélection).
-    fn selection_text(&self) -> String {
+    /// Point de texte sous une ligne d'écran : la ligne devient une ligne de texte
+    /// (indépendante du défilement), la colonne reste une frontière entre caractères.
+    fn text_point(&self, screen_row: u16, boundary: u16) -> TextPoint {
+        TextPoint { line: screen_row as i64 - self.parser.screen().scrollback() as i64, col: boundary }
+    }
+
+    /// Ligne d'écran où se trouve une ligne de texte avec le défilement actuel, si elle est visible.
+    fn screen_row(&self, line: i64) -> Option<u16> {
+        let screen = self.parser.screen();
+        let row = line + screen.scrollback() as i64;
+        (0..screen.size().0 as i64).contains(&row).then_some(row as u16)
+    }
+
+    /// Texte sélectionné (vide si aucune sélection), même pour les lignes sorties de l'écran
+    /// depuis : l'historique est parcouru puis le défilement remis tel quel. Une ligne coupée
+    /// par le retour automatique n'est pas séparée par un saut de ligne.
+    fn selection_text(&mut self) -> String {
         let Some((a, b)) = self.selection else { return String::new() };
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
-        let text = self.parser.screen().contents_between(start.0, start.1, end.0, end.1.saturating_add(1));
-        text.trim_end().to_string()
+        let saved = self.parser.screen().scrollback();
+        let cols = self.parser.screen().size().1;
+        let mut out = String::new();
+        let last = end.line.min(start.line + MAX_SELECTION_LINES);
+        for line in start.line..=last {
+            // Amène la ligne à l'écran (ligne du haut pour l'historique).
+            self.parser.screen_mut().set_scrollback((-line).max(0) as usize);
+            let Some(row) = self.screen_row(line) else { continue };
+            let from = if line == start.line { start.col } else { 0 };
+            let to = if line == end.line { end.col } else { cols };
+            let screen = self.parser.screen();
+            let text = if to > from { screen.contents_between(row, from, row, to) } else { String::new() };
+            let wrapped = line != end.line && screen.row_wrapped(row);
+            if wrapped {
+                out.push_str(&text);
+            } else {
+                out.push_str(text.trim_end());
+                if line != last {
+                    out.push('\n');
+                }
+            }
+        }
+        self.parser.screen_mut().set_scrollback(saved);
+        out.trim_end().to_string()
+    }
+
+    /// Sélectionne la ligne entière sous `screen_row` (avec ses suites si elle a été coupée
+    /// par le retour automatique) et renvoie son texte.
+    fn select_line(&mut self, screen_row: u16) -> String {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let mut first = screen_row;
+        while first > 0 && screen.row_wrapped(first - 1) {
+            first -= 1;
+        }
+        let mut last = screen_row;
+        while last + 1 < rows && screen.row_wrapped(last) {
+            last += 1;
+        }
+        self.selection = Some((self.text_point(first, 0), self.text_point(last, cols)));
+        self.selection_text()
     }
 }
+
+/// Point d'une sélection : ligne de texte (0 = haut de l'écran sans défilement, négatif dans
+/// l'historique) et frontière de colonne (avant le caractère de ce numéro). La sélection
+/// couvre les caractères entre les deux frontières.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct TextPoint {
+    line: i64,
+    col: u16,
+}
+
+/// Lignes copiées au plus en une sélection (un glissé sur tout l'historique reste borné).
+const MAX_SELECTION_LINES: i64 = 5000;
 
 // ─── Historique des commandes ─────────────────────────────────────────────────
 
@@ -313,23 +402,49 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
     }
 
     // ── Souris : sélection et molette ─────────────────────────────────────────
-    let cell_at = |pos: Pos2, size: (u32, u32)| -> (u16, u16) {
-        let c = ((pos.x - origin.x) / cell_w).floor().clamp(0.0, (size.0 - 1) as f32) as u16;
-        let r = ((pos.y - origin.y) / cell_h).floor().clamp(0.0, (size.1 - 1) as f32) as u16;
-        (r, c)
-    };
+    // Ligne sous le pointeur, et frontière de colonne la plus proche : un clic sur la moitié
+    // gauche d'un caractère commence avant lui, sur la moitié droite après lui.
     let size = state.pty_size;
-    if let Some(pos) = resp.interact_pointer_pos() {
-        if resp.drag_started() {
-            state.selection = Some((cell_at(pos, size), cell_at(pos, size)));
-        } else if resp.dragged() {
-            if let Some((start, _)) = state.selection {
-                state.selection = Some((start, cell_at(pos, size)));
+    let row_at = |pos: Pos2| ((pos.y - origin.y) / cell_h).floor().clamp(0.0, (size.1 - 1) as f32) as u16;
+    let boundary_at = |pos: Pos2| ((pos.x - origin.x) / cell_w).round().clamp(0.0, size.0 as f32) as u16;
+    if resp.drag_started() {
+        // Point de départ : là où le bouton a été enfoncé, pas là où le glissé est reconnu
+        // (quelques pixels plus loin, ce qui décalait le début d'un caractère).
+        let press = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
+        if let Some(p) = press {
+            let start = state.text_point(row_at(p), boundary_at(p));
+            state.selection = Some((start, start));
+            state.selected_text.clear();
+        }
+    }
+    if resp.dragged() {
+        if let (Some(pos), Some((start, _))) = (resp.interact_pointer_pos(), state.selection) {
+            // Glissé au-delà du haut ou du bas : l'historique défile et la sélection s'étend.
+            if !state.parser.screen().alternate_screen() {
+                let cur = state.parser.screen().scrollback();
+                if pos.y < rect.top() + PADDING {
+                    state.parser.screen_mut().set_scrollback(cur + 1);
+                    ui.ctx().request_repaint();
+                } else if pos.y > rect.bottom() - PADDING && cur > 0 {
+                    state.parser.screen_mut().set_scrollback(cur - 1);
+                    ui.ctx().request_repaint();
+                }
             }
+            state.selection = Some((start, state.text_point(row_at(pos), boundary_at(pos))));
         }
     }
     if resp.clicked() {
         state.selection = None;
+    }
+    if resp.double_clicked() {
+        // Double-clic : toute la ligne est sélectionnée et copiée.
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let text = state.select_line(row_at(pos));
+            if !text.is_empty() {
+                ui.ctx().copy_text(text.clone());
+                state.selected_text = text;
+            }
+        }
     }
     if resp.drag_stopped() {
         let text = state.selection_text();
@@ -416,12 +531,13 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
                 }
                 egui::Event::Paste(text) => {
                     let m = ui.input(|i| i.modifiers);
-                    if m.ctrl && !m.shift {
+                    if m.ctrl && !m.shift && !state.secret_prompt() {
                         to_send.push(0x16); // ^V : commande de la console (nano : page suivante)
                     } else {
-                        // Ctrl+Maj+V, Maj+Inser : collage du presse-papiers.
-                        let bracketed = state.parser.screen().bracketed_paste();
-                        to_send.extend(keys::paste_bytes(&text, bracketed));
+                        // Ctrl+Maj+V, Maj+Inser, et Ctrl+V à une invite de mot de passe (le
+                        // geste le plus naturel pour coller un mot de passe) : presse-papiers.
+                        to_send.extend(state.paste_payload(&text));
+                        state.typed.clear();
                     }
                 }
                 _ => {}
@@ -429,7 +545,8 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
         }
     }
     if do_copy {
-        let text = state.selection_text();
+        // Texte relevé à la fin du glissé (lignes parties de l'écran comprises), sinon recalculé.
+        let text = if state.selection.is_some() && !state.selected_text.is_empty() { state.selected_text.clone() } else { state.selection_text() };
         let text = if text.is_empty() { state.selected_text.clone() } else { text };
         if !text.is_empty() {
             ui.ctx().copy_text(text);
@@ -445,8 +562,17 @@ pub fn render(state: &mut TerminalState, ui: &mut Ui, modal_open: bool, lang: &L
     painter.rect_filled(rect, 0.0, DEFAULT_BG);
     let screen = state.parser.screen();
     let (rows, cols) = screen.size();
+    // Sélection ramenée aux lignes d'écran du défilement actuel (elle suit le texte).
+    let scroll = screen.scrollback() as i64;
     let sel = state.selection.map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
-    let is_selected = |r: u16, c: u16| sel.is_some_and(|(s, e)| (r, c) >= s && (r, c) <= e);
+    let is_selected = |r: u16, c: u16| {
+        sel.is_some_and(|(s, e)| {
+            let line = r as i64 - scroll;
+            let after_start = line > s.line || (line == s.line && c >= s.col);
+            let before_end = line < e.line || (line == e.line && c < e.col);
+            after_start && before_end
+        })
+    };
 
     for r in 0..rows {
         let y = origin.y + r as f32 * cell_h;
@@ -571,7 +697,7 @@ fn draw_glyph(painter: &egui::Painter, pos: Pos2, text: &str, font: &FontId, col
 fn paste_clipboard(state: &mut TerminalState, out: &mut Vec<u8>) {
     if let Some(text) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
         if !text.is_empty() {
-            out.extend(keys::paste_bytes(&text, state.parser.screen().bracketed_paste()));
+            out.extend(state.paste_payload(&text));
             state.typed.clear();
         }
     }
@@ -664,6 +790,30 @@ fn upload_popup(state: &mut TerminalState, ui: &mut Ui, lang: &Lang) {
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
+
+/// Dossier affiché par une invite `utilisateur@hôte:chemin$` (ou `#`), forme par défaut de
+/// bash sur Debian, Ubuntu, Raspberry Pi OS… (`~` = dossier personnel). Les invites qui
+/// n'affichent que le nom du dossier (`[user@hôte www]$`) ne disent pas où l'on est : `None`.
+pub fn prompt_dir(line: &str) -> Option<String> {
+    let line = line.trim_end();
+    let body = line.strip_suffix('$').or_else(|| line.strip_suffix('#'))?.trim_end();
+    let (who, path) = body.split_once(':')?;
+    // « utilisateur@hôte », sans espace (sinon ce n'est pas une invite, mais une sortie).
+    let who = who.rsplit(char::is_whitespace).next().unwrap_or(who);
+    if !who.contains('@') || who.starts_with('@') || who.ends_with('@') {
+        return None;
+    }
+    let path = path.trim();
+    (path.starts_with('/') || path == "~" || path.starts_with("~/")).then(|| path.to_string())
+}
+
+/// Remplace `~` par le dossier personnel ; sans dossier personnel connu, `None`.
+pub fn expand_home(path: &str, home: Option<&str>) -> Option<String> {
+    match path.strip_prefix('~') {
+        Some(rest) => home.map(|h| format!("{}{rest}", h.trim_end_matches('/'))).map(|p| if p.is_empty() { "/".into() } else { p }),
+        None => Some(path.to_string()),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -807,11 +957,50 @@ mod tests {
     fn selection_text_spans_rows() {
         let mut t = term();
         t.feed(b"abcdef\r\nghijkl");
-        t.selection = Some(((0, 3), (1, 1)));
+        let p = |line, col| TextPoint { line, col };
+        t.selection = Some((p(0, 3), p(1, 2)));
         assert_eq!(t.selection_text(), "def\ngh");
         // Sens inverse : même résultat.
-        t.selection = Some(((1, 1), (0, 3)));
+        t.selection = Some((p(1, 2), p(0, 3)));
         assert_eq!(t.selection_text(), "def\ngh");
+        // Frontières égales : rien.
+        t.selection = Some((p(0, 2), p(0, 2)));
+        assert_eq!(t.selection_text(), "");
+    }
+
+    #[test]
+    fn selection_follows_the_text_when_scrolling() {
+        let mut t = term();
+        for i in 0..30 {
+            t.feed(format!("ligne {i}\r\n").as_bytes());
+        }
+        // Sélection de la ligne du haut de l'écran, puis défilement de 3 lignes vers le haut.
+        let top = t.screen().contents_between(0, 0, 0, 20).trim_end().to_string();
+        t.selection = Some((t.text_point(0, 0), t.text_point(0, 20)));
+        t.parser.screen_mut().set_scrollback(3);
+        // Le même texte est maintenant 3 lignes plus bas à l'écran, et reste sélectionné.
+        assert_eq!(t.screen_row(t.selection.unwrap().0.line), Some(3));
+        assert_eq!(t.selection_text(), top);
+        // Le défilement de l'utilisateur n'est pas changé par la lecture du texte.
+        assert_eq!(t.screen().scrollback(), 3);
+        // Sélection qui commence dans l'historique, sortie de l'écran une fois revenu en bas.
+        t.selection = Some((t.text_point(0, 0), t.text_point(1, 20)));
+        t.parser.screen_mut().set_scrollback(0);
+        assert_eq!(t.screen_row(t.selection.unwrap().0.line), None);
+        let text = t.selection_text();
+        assert_eq!(text.lines().count(), 2);
+        assert!(text.starts_with("ligne "));
+    }
+
+    #[test]
+    fn double_click_selects_the_whole_line_with_its_wrapped_part() {
+        let mut t = term();
+        let cols = t.screen().size().1 as usize;
+        let long = "x".repeat(cols + 5);
+        t.feed(format!("court\r\n{long}\r\nfin").as_bytes());
+        assert_eq!(t.select_line(0), "court");
+        // La ligne longue occupe deux lignes d'écran : un double-clic sur la seconde la prend entière.
+        assert_eq!(t.select_line(2), long);
     }
 
     #[test]
@@ -851,5 +1040,46 @@ mod tests {
         t.status_line(31, "fin");
         assert!(!t.screen().alternate_screen());
         assert!(!t.screen().hide_cursor());
+    }
+
+    #[test]
+    fn the_shell_directory_is_read_from_the_prompt() {
+        assert_eq!(prompt_dir("alice@serveur:/var/www/site$ ").as_deref(), Some("/var/www/site"));
+        assert_eq!(prompt_dir("root@vps:~# ").as_deref(), Some("~"));
+        assert_eq!(prompt_dir("pi@raspberrypi:~/projets $ ").as_deref(), Some("~/projets"));
+        // Couleurs retirées par le terminal : reste « (venv) user@hôte:chemin$ ».
+        assert_eq!(prompt_dir("(venv) bob@dev:/opt/app$").as_deref(), Some("/opt/app"));
+        // Pas des invites.
+        assert_eq!(prompt_dir("[bob@centos www]$ "), None);
+        assert_eq!(prompt_dir("Total: 5$"), None);
+        assert_eq!(prompt_dir("ls -la"), None);
+        assert_eq!(prompt_dir("mysql> "), None);
+        assert_eq!(expand_home("~/projets", Some("/home/pi")).as_deref(), Some("/home/pi/projets"));
+        assert_eq!(expand_home("~", Some("/root")).as_deref(), Some("/root"));
+        assert_eq!(expand_home("~", None), None);
+        assert_eq!(expand_home("/srv", None).as_deref(), Some("/srv"));
+    }
+
+    #[test]
+    fn current_dir_follows_the_prompt_under_the_cursor() {
+        let mut t = TerminalState::new();
+        t.feed(b"alice@serveur:~$ cd /var/www\r\nalice@serveur:/var/www$ ");
+        assert_eq!(t.current_dir().as_deref(), Some("/var/www"));
+        // Éditeur plein écran : on ne devine rien.
+        t.feed(b"\x1b[?1049h");
+        assert_eq!(t.current_dir(), None);
+    }
+
+    #[test]
+    fn pasting_at_a_password_prompt_sends_the_bare_text() {
+        let mut t = term();
+        // Le shell a demandé le « bracketed paste », puis une invite de mot de passe s'affiche.
+        t.feed(b"\x1b[?2004hPassword: "); // terminal de test : 20 colonnes
+        assert!(t.secret_prompt());
+        assert_eq!(t.paste_payload("S3cret!\n"), b"S3cret!");
+        // Invite ordinaire : le collage garde ses marqueurs.
+        t.feed(b"\r\nal@srv:~$ ");
+        assert!(!t.secret_prompt());
+        assert_eq!(t.paste_payload("ls"), b"\x1b[200~ls\x1b[201~");
     }
 }

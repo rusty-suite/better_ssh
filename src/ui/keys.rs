@@ -132,6 +132,13 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     }
 }
 
+/// Texte collé à une invite de mot de passe : jamais de marqueurs « bracketed paste » (ils
+/// feraient partie du mot de passe si le mode est resté actif) et sans le saut de ligne
+/// final souvent copié avec lui (il validerait aussitôt) : l'utilisateur valide lui-même.
+pub fn secret_paste_bytes(text: &str) -> Vec<u8> {
+    text.trim_end_matches(['\r', '\n']).replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +214,7 @@ mod tests {
         assert_eq!(paste_bytes("a\r\nb\nc", false), b"a\rb\rc");
         assert_eq!(paste_bytes("ls", true), b"\x1b[200~ls\x1b[201~");
         assert_eq!(paste_bytes("x\x1b[201~y", true), b"\x1b[200~xy\x1b[201~");
+        assert_eq!(secret_paste_bytes("S3cret!\r\n"), b"S3cret!");
+        assert_eq!(secret_paste_bytes("motdepasse\n"), b"motdepasse");
     }
 }
