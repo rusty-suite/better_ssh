@@ -13,6 +13,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 - Terminal : un glissé au-delà du haut ou du bas de la fenêtre fait défiler l'historique et étend la sélection.
 
 ### Corrigé
+- **Coller à une invite de mot de passe** (sudo, su, phrase secrète) : Ctrl+V colle au lieu d'envoyer ^V, le texte part sans marqueurs « bracketed paste » ni saut de ligne final (on valide soi-même).
 - Fichiers glissés dans l'explorateur SFTP : ils allaient à la racine. L'explorateur s'ouvre maintenant dans le **dossier courant du terminal** (lu dans l'invite `utilisateur@hôte:chemin$`), sinon dans le dossier personnel, et les fichiers vont dans le dossier affiché.
 - La question « fichiers déjà présents » apparaissait à tort pour un fichier neuf : le même dépôt était envoyé deux fois (deux passes d'affichage) et la seconde vérification trouvait le fichier tout juste envoyé.
 - Sélection à la souris dans le terminal : elle **suit le texte quand on fait défiler** l'historique (et se copie entière, même partie de l'écran) ; le point de départ est pris là où le bouton est enfoncé, à la frontière entre deux caractères la plus proche (un caractère de décalage auparavant).
