@@ -20,7 +20,7 @@ use tokio::time::{timeout, Duration};
 use crate::config::{AuthMethod, ConnectionProfile};
 use crate::i18n::Lang;
 use crate::ssh::known_hosts::{self, HostKeyStatus};
-use crate::ssh::sftp::{RemoteEntry, SftpClient};
+use crate::ssh::sftp::{RemoteEntry, SftpClient, TransferProgress};
 use crate::ssh::target;
 
 // ─── Commandes SFTP ───────────────────────────────────────────────────────────
@@ -36,8 +36,12 @@ pub enum SftpCommand {
     CreateFile(String),
     MovePaths { paths: Vec<String>, dest: String },
     Download { remote: String, local: std::path::PathBuf },
-    /// Envoi d'une arborescence locale (dossiers recréés sur le serveur).
+    /// Envoi d'une arborescence locale (dossiers recréés sur le serveur), sans question :
+    /// les fichiers existants sont écrasés (choix déjà fait par l'utilisateur).
     UploadTree(super::tree::UploadPlan),
+    /// Envoi après vérification : si des fichiers existent déjà, l'UI reçoit
+    /// `SftpUploadConflicts` et demande quoi faire ; sinon l'envoi part directement.
+    PrepareUpload(super::tree::UploadPlan),
     /// Téléchargement d'un dossier distant complet dans `local`.
     DownloadTree { remote: String, local: std::path::PathBuf },
 }
@@ -79,6 +83,10 @@ pub enum SessionEvent {
     SftpOpResult { op: SftpOp, ok: bool, msg: String },
     /// UID numérique de l'utilisateur connecté (déterminé au démarrage SFTP).
     SftpUid(u32),
+    /// Avancement d'un envoi en cours (fichiers et octets).
+    SftpProgress(TransferProgress),
+    /// Envoi en attente : ces fichiers existent déjà sur le serveur (écraser, ignorer ou annuler).
+    SftpUploadConflicts { plan: super::tree::UploadPlan, existing: Vec<String> },
 }
 
 // ─── Messages typés (traduits par l'UI) ───────────────────────────────────────
@@ -693,10 +701,15 @@ async fn run_sftp_handler(
                     msg: errors.join("; "),
                 });
             }
-            SftpCommand::UploadTree(plan) => {
-                let (sent, errors) = client.upload_tree(&plan).await;
-                log::info!("SFTP envoi d'arborescence : {sent} fichier(s), {} erreur(s)", errors.len());
-                let _ = event_tx.send(SessionEvent::SftpOpResult { op: SftpOp::UploadTree(sent), ok: errors.is_empty(), msg: errors.join("; ") });
+            SftpCommand::UploadTree(plan) => upload_with_progress(&client, &plan, &event_tx).await,
+            SftpCommand::PrepareUpload(plan) => {
+                let existing = client.existing_files(&plan).await;
+                if existing.is_empty() {
+                    upload_with_progress(&client, &plan, &event_tx).await;
+                } else {
+                    log::info!("SFTP envoi en attente : {} fichier(s) déjà présent(s)", existing.len());
+                    let _ = event_tx.send(SessionEvent::SftpUploadConflicts { plan, existing });
+                }
             }
             SftpCommand::DownloadTree { remote, local } => {
                 let (received, errors) = client.download_tree(&remote, &local).await;
@@ -715,6 +728,28 @@ async fn run_sftp_handler(
             }
         }
     }
+}
+
+/// Intervalle minimal entre deux événements de progression : l'UI se rafraîchit
+/// sans être inondée par un message à chaque morceau de 256 Kio.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(80);
+
+/// Envoie l'arborescence en transmettant la progression à l'UI, puis le résultat.
+async fn upload_with_progress(client: &SftpClient, plan: &super::tree::UploadPlan, event_tx: &Sender<SessionEvent>) {
+    let mut last: Option<std::time::Instant> = None;
+    let mut files_done = usize::MAX;
+    let (sent, errors) = client
+        .upload_tree(plan, |p| {
+            // Toujours à chaque fichier terminé ; entre deux, au plus toutes les 80 ms.
+            if p.files_done != files_done || last.is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL) {
+                files_done = p.files_done;
+                last = Some(std::time::Instant::now());
+                let _ = event_tx.send(SessionEvent::SftpProgress(p.clone()));
+            }
+        })
+        .await;
+    log::info!("SFTP envoi d'arborescence : {sent} fichier(s), {} erreur(s)", errors.len());
+    let _ = event_tx.send(SessionEvent::SftpOpResult { op: SftpOp::UploadTree(sent), ok: errors.is_empty(), msg: errors.join("; ") });
 }
 
 /// Décrémente le compteur d'opérations SFTP en cours quand la commande est terminée.

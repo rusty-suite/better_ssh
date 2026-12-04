@@ -13,11 +13,52 @@ use tokio::io::AsyncWriteExt;
 /// ni troncature : un nouveau fichier échouait (« No such file ») et un fichier existant
 /// plus long gardait la fin de son ancien contenu. Utilisé pour tous les envois.
 pub async fn write_file(session: &SftpSession, path: &str, data: &[u8]) -> Result<()> {
+    write_file_with(session, path, data, |_| {}).await
+}
+
+/// Taille des morceaux écrits : assez petite pour une progression fluide sur un gros
+/// fichier, assez grande pour ne pas ralentir le transfert.
+const WRITE_CHUNK: usize = 256 * 1024;
+
+/// Comme [`write_file`], en signalant chaque morceau écrit (octets) pour la progression.
+pub async fn write_file_with(session: &SftpSession, path: &str, data: &[u8], mut on_chunk: impl FnMut(u64)) -> Result<()> {
     let mut file = session.open_with_flags(path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await?;
-    file.write_all(data).await?;
+    for chunk in data.chunks(WRITE_CHUNK) {
+        file.write_all(chunk).await?;
+        on_chunk(chunk.len() as u64);
+    }
     // Fermeture explicite : le serveur confirme que tout est écrit avant le message « envoyé ».
     file.shutdown().await?;
     Ok(())
+}
+
+/// Avancement d'un envoi, transmis à l'UI pendant le transfert (barre animée).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TransferProgress {
+    pub files_done: usize,
+    pub files_total: usize,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// Chemin distant du fichier en cours ; vide pendant la vérification préalable.
+    pub current: String,
+}
+
+impl TransferProgress {
+    /// Avant le premier octet (vérification des fichiers existants).
+    pub fn preparing(files_total: usize) -> Self {
+        Self { files_total, ..Self::default() }
+    }
+
+    /// Fraction envoyée (0..=1), en octets ; en fichiers si tous sont vides.
+    pub fn fraction(&self) -> f32 {
+        if self.bytes_total > 0 {
+            (self.bytes_done as f64 / self.bytes_total as f64).clamp(0.0, 1.0) as f32
+        } else if self.files_total > 0 {
+            self.files_done as f32 / self.files_total as f32
+        } else {
+            0.0
+        }
+    }
 }
 
 // ─── Entrée de répertoire ─────────────────────────────────────────────────────
@@ -101,10 +142,34 @@ impl SftpClient {
         Ok(size)
     }
 
+    /// Fichiers de l'envoi qui existent déjà sur le serveur (chemins distants), pour demander
+    /// s'il faut les écraser. Un dossier absent n'est pas fouillé : rien dessous n'existe.
+    pub async fn existing_files(&self, plan: &super::tree::UploadPlan) -> Vec<String> {
+        use super::tree::is_under;
+        let mut missing: Vec<&str> = Vec::new();
+        for dir in &plan.dirs {
+            // Parents d'abord : un enfant d'un dossier absent est absent lui aussi.
+            if missing.iter().any(|m| is_under(dir, m)) || !self.session.try_exists(dir).await.unwrap_or(false) {
+                missing.push(dir);
+            }
+        }
+        let mut existing = Vec::new();
+        for (_, remote) in &plan.files {
+            if missing.iter().any(|m| is_under(remote, m)) {
+                continue;
+            }
+            if self.session.try_exists(remote).await.unwrap_or(false) {
+                existing.push(remote.clone());
+            }
+        }
+        existing
+    }
+
     /// Envoie une arborescence (voir `tree::plan_upload`) : dossiers créés d'abord (un
     /// dossier déjà présent n'est pas une erreur), puis les fichiers. Renvoie le nombre de
-    /// fichiers envoyés et les erreurs, sans s'arrêter à la première.
-    pub async fn upload_tree(&self, plan: &super::tree::UploadPlan) -> (usize, Vec<String>) {
+    /// fichiers envoyés et les erreurs, sans s'arrêter à la première. `progress` est appelé
+    /// à chaque morceau écrit et à chaque fichier terminé.
+    pub async fn upload_tree(&self, plan: &super::tree::UploadPlan, mut progress: impl FnMut(&TransferProgress)) -> (usize, Vec<String>) {
         let mut errors = Vec::new();
         for dir in &plan.dirs {
             if let Err(e) = self.session.create_dir(dir).await {
@@ -113,12 +178,36 @@ impl SftpClient {
                 }
             }
         }
+        let mut p = TransferProgress {
+            files_total: plan.files.len(),
+            bytes_total: plan.files.iter().filter_map(|(l, _)| std::fs::metadata(l).ok()).map(|m| m.len()).sum(),
+            ..TransferProgress::default()
+        };
         let mut sent = 0;
         for (local, remote) in &plan.files {
-            match self.upload_file(local, remote).await {
-                Ok(_) => sent += 1,
+            let start = p.bytes_done;
+            p.current = remote.clone();
+            progress(&p);
+            let result = match tokio::fs::read(local).await {
+                Ok(data) => {
+                    let size = data.len() as u64;
+                    let r = write_file_with(&self.session, remote, &data, |n| {
+                        p.bytes_done += n;
+                        progress(&p);
+                    })
+                    .await;
+                    // Échec en cours de route : la barre avance quand même de tout le fichier.
+                    p.bytes_done = start + size;
+                    r
+                }
+                Err(e) => Err(e.into()),
+            };
+            match result {
+                Ok(()) => sent += 1,
                 Err(e) => errors.push(format!("{remote} : {e}")),
             }
+            p.files_done += 1;
+            progress(&p);
         }
         (sent, errors)
     }
@@ -254,6 +343,25 @@ mod tests {
             self.open.lock().unwrap().remove(&handle);
             Ok(ok(id))
         }
+
+        async fn stat(&mut self, id: u32, path: String) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+            let files = self.files.lock().unwrap();
+            let is_dir = files.keys().any(|f| f.starts_with(&format!("{path}/")));
+            if !files.contains_key(&path) && !is_dir {
+                return Err(StatusCode::NoSuchFile);
+            }
+            let mut attrs = FileAttributes::default();
+            attrs.set_dir(is_dir);
+            Ok(russh_sftp::protocol::Attrs { id, attrs })
+        }
+
+        async fn lstat(&mut self, id: u32, path: String) -> Result<russh_sftp::protocol::Attrs, Self::Error> {
+            self.stat(id, path).await
+        }
+
+        async fn mkdir(&mut self, id: u32, _path: String, _attrs: FileAttributes) -> Result<Status, Self::Error> {
+            Ok(ok(id))
+        }
     }
 
     #[tokio::test]
@@ -273,5 +381,44 @@ mod tests {
         assert_eq!(files["/srv/.gitignore"], b"contenu");
         assert_eq!(files["/srv/ci.yml"], b"contenu");
         assert_eq!(files["/srv/site.html"], b"court");
+    }
+
+    #[tokio::test]
+    async fn existing_files_are_detected_and_progress_reaches_the_end() {
+        use crate::ssh::tree::UploadPlan;
+        let server = MemServer::default();
+        server.files.lock().unwrap().insert("/srv/site/.env".into(), b"ancien".to_vec());
+        let (client_io, server_io) = tokio::io::duplex(1 << 16);
+        russh_sftp::server::run(server_io, server.clone()).await;
+        let client = SftpClient::new(SftpSession::new(client_io).await.unwrap());
+
+        let dir = std::env::temp_dir().join(format!("bssh_conflict_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, c) = (dir.join("index.html"), dir.join(".env"), dir.join("note.txt"));
+        std::fs::write(&a, vec![b'x'; 600 * 1024]).unwrap();
+        std::fs::write(&b, b"nouveau").unwrap();
+        std::fs::write(&c, b"n").unwrap();
+        let plan = UploadPlan {
+            dirs: vec!["/srv/site".into(), "/srv/neuf".into()],
+            files: vec![
+                (a, "/srv/site/index.html".into()),
+                (b, "/srv/site/.env".into()),
+                // Dossier absent : pas interrogé, jamais signalé comme existant.
+                (c, "/srv/neuf/note.txt".into()),
+            ],
+        };
+        assert_eq!(client.existing_files(&plan).await, ["/srv/site/.env"]);
+
+        let mut seen = Vec::new();
+        let (sent, errors) = client.upload_tree(&plan, |p| seen.push(p.clone())).await;
+        assert_eq!((sent, errors.len()), (3, 0), "{errors:?}");
+        let last = seen.last().unwrap();
+        assert_eq!((last.files_done, last.files_total), (3, 3));
+        assert_eq!(last.bytes_done, last.bytes_total);
+        assert_eq!(last.fraction(), 1.0);
+        // Gros fichier écrit en plusieurs morceaux : la barre avance pendant son envoi.
+        assert!(seen.iter().filter(|p| p.current == "/srv/site/index.html" && p.files_done == 0).count() >= 3);
+        assert_eq!(server.files.lock().unwrap()["/srv/site/.env"], b"nouveau");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

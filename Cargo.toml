@@ -1,6 +1,6 @@
 [package]
 name = "rusty_bssh"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 authors = ["rusty-suite"]
 description = "A modern, secure SSH client with multi-tab sessions, network scanner, SFTP explorer and encrypted password vault"
