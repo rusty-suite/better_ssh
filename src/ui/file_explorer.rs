@@ -96,6 +96,20 @@ pub struct FileExplorerState {
     pub transfer: Option<TransferProgress>,
     /// Envoi en attente : des fichiers existent déjà à destination (question à l'utilisateur).
     pub upload_conflict: Option<UploadConflict>,
+    /// Dossier personnel sur le serveur (point de départ, `~` de l'invite du terminal).
+    pub home: Option<String>,
+    /// Dernier dépôt traité : egui peut dessiner deux fois la même image (deux passes) avec
+    /// les mêmes fichiers déposés ; sans ce garde, l'envoi partait deux fois et la seconde
+    /// vérification trouvait le fichier tout juste envoyé (« déjà présent » à tort).
+    last_drop: Option<(Vec<std::path::PathBuf>, Instant)>,
+}
+
+/// Délai pendant lequel un dépôt identique est tenu pour le même (deux passes d'une image).
+const SAME_DROP_WINDOW: Duration = Duration::from_millis(1500);
+
+/// Le même dépôt que le précédent, vu une seconde fois dans la même image ?
+fn is_repeat_drop(last: &Option<(Vec<std::path::PathBuf>, Instant)>, dropped: &[std::path::PathBuf], now: Instant) -> bool {
+    last.as_ref().is_some_and(|(paths, at)| paths.as_slice() == dropped && now.duration_since(*at) < SAME_DROP_WINDOW)
 }
 
 /// Envoi suspendu tant que l'utilisateur n'a pas choisi d'écraser ou non.
@@ -154,6 +168,8 @@ impl FileExplorerState {
             dir_error: None,
             transfer: None,
             upload_conflict: None,
+            home: None,
+            last_drop: None,
         }
     }
 
@@ -516,7 +532,12 @@ fn handle_dnd(state: &mut FileExplorerState, ui: &mut Ui, area: Rect, lang: &cra
         state.dnd_hover_target = Some(target.clone());
         ctx.request_repaint();
     }
+    if !dropped.is_empty() && is_repeat_drop(&state.last_drop, &dropped, Instant::now()) {
+        state.dnd_hover_target = None;
+        return;
+    }
     if !dropped.is_empty() {
+        state.last_drop = Some((dropped.clone(), Instant::now()));
         // Fichiers et dossiers déposés : l'arborescence est recréée sur le serveur. Le
         // serveur vérifie d'abord ce qui existe déjà (question d'écrasement si besoin).
         let plan = crate::ssh::tree::plan_upload(&dropped, &target);
@@ -1336,5 +1357,18 @@ mod hidden_tests {
         s.show_hidden = true;
         assert_eq!(names(&s).len(), 4);
         assert!(is_hidden(".env") && !is_hidden("site.html") && !is_hidden(".."));
+    }
+
+    #[test]
+    fn the_same_drop_seen_twice_in_one_frame_is_handled_once() {
+        let files = vec![std::path::PathBuf::from("C:/x/site.html")];
+        let t0 = Instant::now();
+        let last = Some((files.clone(), t0));
+        assert!(is_repeat_drop(&last, &files, t0 + Duration::from_millis(16)));
+        // Un vrai nouveau dépôt du même fichier, plus tard : traité.
+        assert!(!is_repeat_drop(&last, &files, t0 + Duration::from_secs(3)));
+        // D'autres fichiers : traité.
+        assert!(!is_repeat_drop(&last, &[std::path::PathBuf::from("C:/x/autre.txt")], t0));
+        assert!(!is_repeat_drop(&None, &files, t0));
     }
 }

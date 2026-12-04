@@ -283,6 +283,11 @@ impl SftpClient {
     pub async fn get_current_uid(&self) -> Option<u32> {
         self.session.metadata(".").await.ok()?.uid
     }
+
+    /// Dossier personnel de l'utilisateur (« . » résolu par le serveur au départ de SFTP).
+    pub async fn home_dir(&self) -> Option<String> {
+        self.session.canonicalize(".").await.ok().filter(|p| p.starts_with('/'))
+    }
 }
 
 #[cfg(test)]

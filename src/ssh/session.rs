@@ -83,6 +83,8 @@ pub enum SessionEvent {
     SftpOpResult { op: SftpOp, ok: bool, msg: String },
     /// UID numérique de l'utilisateur connecté (déterminé au démarrage SFTP).
     SftpUid(u32),
+    /// Dossier personnel de l'utilisateur (point de départ de l'explorateur, `~` du terminal).
+    SftpHome(String),
     /// Avancement d'un envoi en cours (fichiers et octets).
     SftpProgress(TransferProgress),
     /// Envoi en attente : ces fichiers existent déjà sur le serveur (écraser, ignorer ou annuler).
@@ -610,6 +612,9 @@ async fn run_sftp_handler(
     // Détermine l'UID de l'utilisateur courant en statant "." (son répertoire home).
     if let Some(uid) = client.get_current_uid().await {
         let _ = event_tx.send(SessionEvent::SftpUid(uid));
+    }
+    if let Some(home) = client.home_dir().await {
+        let _ = event_tx.send(SessionEvent::SftpHome(home));
     }
 
     while let Some(cmd) = sftp_rx.recv().await {
