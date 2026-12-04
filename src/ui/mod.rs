@@ -165,6 +165,18 @@ fn render_main_area(app: &mut RustyBsshApp, ctx: &Context) {
         }
         let show_explorer = app.tabs[idx].show_file_explorer;
         let show_monitor  = app.tabs[idx].show_system_monitor;
+        // Ouverture du panneau SFTP (bouton, F2 ou fichiers glissés) : il se place dans le
+        // dossier où l'on se trouve dans le terminal (lu dans l'invite), pour que les
+        // fichiers déposés aillent là où l'on travaille et non à la racine.
+        if show_explorer && !app.tabs[idx].explorer_was_shown && app.tabs[idx].connected {
+            let tab = &app.tabs[idx];
+            let dir = tab.terminal.current_dir().and_then(|d| terminal::expand_home(&d, tab.file_explorer.home.as_deref()));
+            if let Some(dir) = dir.filter(|d| *d != tab.file_explorer.current_path) {
+                let req = app.tabs[idx].file_explorer.navigate_to(dir);
+                handle_sftp_request(app, idx, req);
+            }
+        }
+        app.tabs[idx].explorer_was_shown = show_explorer;
 
         // Le moniteur système s'affiche en bas dans un panneau séparé.
         if show_monitor {
