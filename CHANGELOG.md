@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.12.1] - 2026-12-04
+
 ### Ajouté
 - Terminal : **double-clic** sur une ligne pour la sélectionner entière (avec sa suite si elle est coupée) et la copier.
 - Terminal : un glissé au-delà du haut ou du bas de la fenêtre fait défiler l'historique et étend la sélection.
