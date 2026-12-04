@@ -64,6 +64,8 @@ fn main() -> Result<()> {
 
     let options = NativeOptions {
         viewport: ViewportBuilder::default()
+            // Linux (Wayland) : identifiant = nom du lanceur du paquet (.desktop), pour que le dock et la barre des tâches affichent le logo du programme.
+            .with_app_id("rusty_bssh")
             .with_title(assets::APP_NAME)
             .with_inner_size([1180.0, 560.0])
             .with_min_inner_size([800.0, 480.0])
